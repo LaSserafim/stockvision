@@ -645,7 +645,7 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
 
                   {sourceMode === 'idx' && (
                     <a
-                      href={`/data/${selectedStock}.JK.csv`}
+                      href={`${import.meta.env.BASE_URL}data/${selectedStock}.JK.csv`}
                       download={`${selectedStock}.JK.csv`}
                       className="inline-flex min-h-[38px] items-center rounded border border-white/15 bg-[#07080a] px-3 font-mono-num text-xs text-[#c8d0dc] hover:border-white/35 hover:text-white"
                     >
