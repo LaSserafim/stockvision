@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+:root {
+  --sv-canvas: #07080a;
+  --sv-surface: #0e1116;
+  --sv-elevated: #141922;
+  --sv-border: rgba(255, 255, 255, 0.1);
+  --sv-text: #f3f5f7;
+  --sv-muted: #9aa5b5;
+  --sv-emerald: #10b981;
+  --sv-emerald-bright: #34d399;
+  --sv-crimson: #ef4444;
+  --sv-crimson-bright: #f87171;
+  --sv-amber: #e5b84b;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--sv-canvas);
+  color: var(--sv-text);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--sv-canvas);
+  color: var(--sv-text);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-num {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Owner-directed semi-3D glassmorphism surfaces with dark base for WCAG AA contrast. */
+.sv-glass-nav {
+  background-color: rgba(7, 8, 10, 0.8);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.sv-glass-workbench {
+  background: linear-gradient(155deg, rgba(16, 21, 29, 0.78) 0%, rgba(8, 11, 16, 0.9) 100%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 30px 70px -24px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.sv-glass-3d {
+  background: linear-gradient(150deg, rgba(19, 24, 33, 0.74) 0%, rgba(9, 12, 17, 0.88) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow:
+    0 24px 54px -20px rgba(0, 0, 0, 0.85),
+    0 2px 12px -4px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.sv-panel {
+  background: linear-gradient(160deg, rgba(16, 20, 27, 0.84) 0%, rgba(11, 14, 19, 0.94) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--sv-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* R-39 interactive pointer rules and R-32 visible keyboard focus indicators. */
+a[href],
+button:not(:disabled),
+summary,
+select:not(:disabled),
+input[type='checkbox']:not(:disabled),
+input[type='radio']:not(:disabled),
+label[for],
+[role='button']:not([aria-disabled='true']),
+[role='tab']:not([aria-disabled='true']) {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:disabled {
+  cursor: not-allowed;
+}
+
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--sv-emerald-bright);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
