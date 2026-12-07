@@ -299,6 +299,30 @@ export const EDUCATIONAL_FRAMEWORK_STEPS = [
   },
 ] as const;
 
+export const DRAWDOWN_STRESS_SKILL: Array<{
+  model: Exclude<ModelId, 'Persistence'>;
+  label: string;
+  stressSkillPct: number;
+  otherSkillPct: number;
+}> = [
+  { model: 'Drift60', label: 'Drift60', stressSkillPct: -2.8, otherSkillPct: -0.6 },
+  { model: 'MA20', label: 'MA20', stressSkillPct: -224.4, otherSkillPct: -125.1 },
+  { model: 'LR60', label: 'Linear regression', stressSkillPct: -184.6, otherSkillPct: -176.1 },
+  { model: 'MA50', label: 'MA50', stressSkillPct: -345.1, otherSkillPct: -233.9 },
+];
+
+export const DIRECTIONAL_ACCURACY_BY_STOCK: Array<{
+  stock: StockTicker;
+  Drift60: number;
+  MA20: number;
+  LR60: number;
+  MA50: number;
+}> = [
+  { stock: 'BBCA', Drift60: 47.32, MA20: 50.32, LR60: 50.26, MA50: 50.37 },
+  { stock: 'BBRI', Drift60: 46.36, MA20: 47.82, LR60: 49.19, MA50: 52.32 },
+  { stock: 'BMRI', Drift60: 49.7, MA20: 51.79, LR60: 53.14, MA50: 54.71 },
+];
+
 export const REFERENCES_LIST = [
   {
     citation:
@@ -352,6 +376,6 @@ export const REFERENCES_LIST = [
   {
     citation:
       'Welch, I., & Goyal, A. (2008). A comprehensive look at the empirical performance of equity premium prediction. Review of Financial Studies, 21(4), 1455-1508.',
-    url: 'https://doi.org/10.1093/hhm014',
+    url: 'https://doi.org/10.1093/rfs/hhm014',
   },
 ] as const;

@@ -7,8 +7,10 @@ import type { PriceRow } from '../engine/forecastEngine';
 import {
   ANNUAL_STRATIFICATION_MAPE,
   CHRONOLOGICAL_PARTITIONS,
+  DIRECTIONAL_ACCURACY_BY_STOCK,
   DIRECTIONAL_SUMMARY,
   DRAWDOWN_STRESS_COUNTS,
+  DRAWDOWN_STRESS_SKILL,
   HOLM_CORRECTION_SUMMARY,
   HORIZON_EXTENSION_MAPE,
   HORIZON_RELATIVE_MAE_SKILL,
@@ -1106,22 +1108,59 @@ export function HistoricalRecordSection() {
 
                     <div className="sv-panel rounded-2xl p-5 sm:p-6">
                       <h3 className="text-base font-bold text-[#f3f5f7]">
-                        Balanced Directional Accuracy Range
+                        One-Session Skill Under Drawdown Stress (Fig. 8)
                       </h3>
-                      <div className="font-mono-num mt-2 text-2xl font-bold text-[#e5b84b]">
-                        {DIRECTIONAL_SUMMARY.minBalancedAccPct}% to {DIRECTIONAL_SUMMARY.maxBalancedAccPct}%
+                      <p className="mt-1 text-xs text-[#9aa5b5]">
+                        Equal-stock Relative MAE Skill (%) on stress vs other origins (negative = worse than persistence).
+                      </p>
+                      <div className="mt-3 space-y-2.5 text-xs">
+                        {DRAWDOWN_STRESS_SKILL.map((item) => (
+                          <div key={`stress-sk-${item.model}`} className="rounded-lg border border-white/8 bg-[#07080a] px-3 py-2">
+                            <div className="flex items-center justify-between font-medium text-[#e2e8f0]">
+                              <span>{item.label}</span>
+                              <span className="font-mono-num">
+                                <span className="text-[#f87171]">Stress {item.stressSkillPct.toFixed(1)}%</span>
+                                {' · '}
+                                <span className="text-[#9aa5b5]">Other {item.otherSkillPct.toFixed(1)}%</span>
+                              </span>
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                      <div className="mt-3 h-3 w-full overflow-hidden rounded-full bg-[#07080a] relative">
-                        <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-white/40" />
-                        <div
-                          className="h-full bg-[#e5b84b]/70"
-                          style={{
-                            marginLeft: `${DIRECTIONAL_SUMMARY.minBalancedAccPct}%`,
-                            width: `${DIRECTIONAL_SUMMARY.maxBalancedAccPct - DIRECTIONAL_SUMMARY.minBalancedAccPct}%`,
-                          }}
-                        />
+                    </div>
+
+                    <div className="sv-panel rounded-2xl p-5 sm:p-6">
+                      <h3 className="text-base font-bold text-[#f3f5f7]">
+                        Balanced Directional Accuracy by Bank (Fig. 4)
+                      </h3>
+                      <div className="font-mono-num mt-1.5 text-lg font-bold text-[#e5b84b]">
+                        Candidates: {DIRECTIONAL_SUMMARY.minBalancedAccPct}% to {DIRECTIONAL_SUMMARY.maxBalancedAccPct}%
                       </div>
-                      <p className="mt-3 text-xs leading-relaxed text-[#b4becb]">
+                      <div className="mt-3 overflow-x-auto">
+                        <table className="w-full text-left font-mono-num text-xs">
+                          <thead>
+                            <tr className="border-b border-white/10 text-[#9aa5b5]">
+                              <th className="py-1.5 pr-2 font-sans">Bank</th>
+                              <th className="px-1.5 py-1.5">Drift60</th>
+                              <th className="px-1.5 py-1.5">MA20</th>
+                              <th className="px-1.5 py-1.5">LR60</th>
+                              <th className="pl-1.5 py-1.5">MA50</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/8 text-[#d3dbe6]">
+                            {DIRECTIONAL_ACCURACY_BY_STOCK.map((r) => (
+                              <tr key={`dir-tbl-${r.stock}`}>
+                                <td className="py-1.5 pr-2 font-sans font-semibold text-[#f3f5f7]">{r.stock}</td>
+                                <td className="px-1.5 py-1.5">{r.Drift60.toFixed(2)}%</td>
+                                <td className="px-1.5 py-1.5">{r.MA20.toFixed(2)}%</td>
+                                <td className="px-1.5 py-1.5">{r.LR60.toFixed(2)}%</td>
+                                <td className="pl-1.5 py-1.5 font-semibold text-[#e5b84b]">{r.MA50.toFixed(2)}%</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="mt-2.5 text-xs leading-relaxed text-[#b4becb]">
                         Top score: {DIRECTIONAL_SUMMARY.topPair}. {DIRECTIONAL_SUMMARY.caveat}
                       </p>
                     </div>

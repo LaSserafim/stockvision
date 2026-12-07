@@ -286,8 +286,8 @@ export function HeroSection({ onOpenLab, onOpenRecord }: HeroSectionProps) {
           <p className="sv-hero-reveal mt-4 max-w-2xl text-base leading-relaxed text-[#c6d0dd] sm:text-lg">
             We tested popular stock-chart tools (20-day and 50-day moving averages, plus a 60-day linear trend line) across{' '}
             <span className="font-mono-num font-semibold text-[#f3f5f7]">3,468</span> real trading days of Indonesia’s largest banks (BBCA, BBRI, BMRI). Simply assuming tomorrow’s price equals today’s price achieved a{' '}
-            <span className="font-mono-num font-semibold text-[#34d399]">1.61%</span> average error, beating every chart model. Even when forecasts landed within 2% of the true price, they pointed the wrong way{' '}
-            <span className="font-mono-num font-semibold text-[#f87171]">24.7%</span> of the time.
+            <span className="font-mono-num font-semibold text-[#34d399]">1.61%</span> average error, beating every chart model. Even when 20-day moving average forecasts landed within 2% of the true price, they pointed the wrong way{' '}
+            <span className="font-mono-num font-semibold text-[#f87171]">24.7%</span> of the time (95 of 385 cases).
           </p>
 
           <div className="sv-hero-reveal mt-6 flex flex-wrap gap-3">
