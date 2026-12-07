@@ -1,10 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  --sv-canvas: #07080a;
-  --sv-surface: #0e1116;
-  --sv-elevated: #141922;
-  --sv-border: rgba(255, 255, 255, 0.1);
+  --sv-canvas: #06080b;
+  --sv-surface: rgba(15, 20, 28, 0.62);
+  --sv-border: rgba(255, 255, 255, 0.14);
   --sv-text: #f3f5f7;
   --sv-muted: #9aa5b5;
   --sv-emerald: #10b981;
@@ -36,40 +35,41 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Owner-directed semi-3D glassmorphism surfaces with dark base for WCAG AA contrast. */
 .sv-glass-nav {
-  background-color: rgba(7, 8, 10, 0.8);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: rgba(8, 11, 16, 0.68);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .sv-glass-workbench {
-  background: linear-gradient(155deg, rgba(16, 21, 29, 0.78) 0%, rgba(8, 11, 16, 0.9) 100%);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(150deg, rgba(20, 27, 38, 0.62) 0%, rgba(9, 13, 19, 0.78) 100%);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    0 30px 70px -24px rgba(0, 0, 0, 0.9),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    0 32px 72px -24px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .sv-glass-3d {
-  background: linear-gradient(150deg, rgba(19, 24, 33, 0.74) 0%, rgba(9, 12, 17, 0.88) 100%);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: linear-gradient(148deg, rgba(22, 29, 41, 0.6) 0%, rgba(10, 14, 21, 0.76) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
   box-shadow:
-    0 24px 54px -20px rgba(0, 0, 0, 0.85),
-    0 2px 12px -4px rgba(0, 0, 0, 0.6),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 26px 58px -20px rgba(0, 0, 0, 0.88),
+    0 4px 16px -4px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .sv-panel {
-  background: linear-gradient(160deg, rgba(16, 20, 27, 0.84) 0%, rgba(11, 14, 19, 0.94) 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: linear-gradient(155deg, rgba(18, 24, 34, 0.66) 0%, rgba(10, 14, 20, 0.8) 100%);
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
   border: 1px solid var(--sv-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 14px 34px -16px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 /* R-39 interactive pointer rules and R-32 visible keyboard focus indicators. */

@@ -149,29 +149,26 @@ export function HistoricalRecordSection() {
     <section
       id="empirical-record"
       ref={sectionRef}
-      className="border-b border-white/10 bg-[#090b0f] py-16 sm:py-24"
+      className="relative z-10 border-b border-white/10 py-16 sm:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-3xl">
-          <p className="font-mono-num text-xs font-semibold text-[#10b981]">
-            SECTION 02 · HISTORICAL EMPIRICAL RECORD (JAN 2022 TO OCT 2026)
-          </p>
-          <h2 className="mt-2 text-2xl font-bold tracking-tight text-[#f3f5f7] sm:text-4xl">
-            Every benchmark comparison across 3,468 Indonesian banking records
+          <h2 className="text-2xl font-bold tracking-tight text-[#f3f5f7] sm:text-4xl">
+            Historical Evidence (Jan 2022 to Oct 2026)
           </h2>
-          <p className="mt-3 text-sm leading-relaxed text-[#b4becb] sm:text-base">
-            All figures preserve the exact original chronological test (434 targets per stock) and the matched-origin extension (415 origins per stock across 1-, 5-, and 20-session horizons) with zero test-outcome tuning.
+          <p className="mt-3 text-sm leading-relaxed text-[#c6d0dd] sm:text-base">
+            Every figure below comes directly from 3,468 real daily records for BBCA, BBRI, and BMRI, comparing 434 next-day test results and 415 matched multi-day horizons (1, 5, and 20 trading days ahead).
           </p>
         </div>
 
         <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {CHRONOLOGICAL_PARTITIONS.map((part, idx) => (
             <div key={part.phase} className="sv-partition-item sv-panel rounded-xl p-4">
-              <span className="font-mono-num text-xs font-semibold text-[#10b981]">
-                0{idx + 1} · {part.phase}
+              <span className="font-mono-num text-xs font-semibold text-[#34d399]">
+                Phase {idx + 1}: {part.phase}
               </span>
               <div className="font-mono-num mt-1.5 text-sm font-bold text-[#f3f5f7]">{part.dates}</div>
-              <p className="mt-1 text-xs leading-relaxed text-[#9aa5b5]">{part.role}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[#b4becb]">{part.role}</p>
             </div>
           ))}
         </div>
@@ -221,14 +218,11 @@ export function HistoricalRecordSection() {
                   <Glass3DCard interactiveTilt={false} className="p-5 sm:p-6">
                     <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-4 sm:flex-row sm:items-center">
                       <div>
-                        <span className="font-mono-num text-xs font-semibold text-[#10b981]">
-                          FIGURE 1 · FULL HISTORICAL RECORD (1,156 SESSIONS PER BANK)
-                        </span>
-                        <h3 className="mt-0.5 text-base font-bold text-[#f3f5f7]">
-                          Banking Equities Through Two Market Phases (Indexed to 100 on 3 Jan 2022)
+                        <h3 className="text-base font-bold text-[#f3f5f7]">
+                          5-Year Banking Stock Prices (Jan 2022 to Oct 2026)
                         </h3>
                         <p className="mt-0.5 text-xs text-[#9aa5b5]">
-                          Shaded zone marks calendar year 2026 through 30 October 2026. Hover or scrub to inspect exact daily values.
+                          All 1,156 trading days per bank, scaled to 100 on 3 Jan 2022. Shaded region shows the 2026 market decline.
                         </p>
                       </div>
 
@@ -744,14 +738,11 @@ export function HistoricalRecordSection() {
                   <Glass3DCard interactiveTilt={false} className="p-5 sm:p-6">
                     <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-4 sm:flex-row sm:items-center">
                       <div>
-                        <span className="font-mono-num text-xs font-semibold text-[#10b981]">
-                          EMPIRICAL ERROR DISPERSION FAN DIAGRAM (1 TO 20 SESSIONS)
-                        </span>
-                        <h3 className="mt-0.5 text-base font-bold text-[#f3f5f7]">
-                          Verified +/- MAPE Uncertainty Envelope: Persistence vs {fanFocus.label}
+                        <h3 className="text-base font-bold text-[#f3f5f7]">
+                          How Error Spreads Across 1, 5, and 20 Trading Days Ahead
                         </h3>
                         <p className="mt-0.5 text-xs text-[#9aa5b5]">
-                          Plotted from exact matched-origin mean MAPEs (415 origins/stock) fanning symmetrically from origin 0%.
+                          Comparing Today’s Price baseline against {fanFocus.label} across 415 matched start dates per bank.
                         </p>
                       </div>
 

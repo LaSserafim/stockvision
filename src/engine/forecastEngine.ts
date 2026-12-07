@@ -417,6 +417,29 @@ function quantile(sorted: number[], q: number): number {
   return sorted[base];
 }
 
+export function computeLR60Segment(
+  rows: PriceRow[],
+  originIdx: number,
+  horizon: number
+): { startVal: number; originVal: number; targetVal: number } | null {
+  if (originIdx < 59 || originIdx >= rows.length) return null;
+  const w60 = rows.slice(originIdx - 59, originIdx + 1).map((r) => r.adjClose);
+  const xMean = 29.5;
+  const sxx = 17995;
+  const yMean = mean(w60);
+  let sxy = 0;
+  for (let i = 0; i < 60; i += 1) {
+    sxy += (i - xMean) * (w60[i] - yMean);
+  }
+  const slope = sxy / sxx;
+  const intercept = yMean - slope * xMean;
+  return {
+    startVal: intercept,
+    originVal: intercept + slope * 59,
+    targetVal: intercept + slope * (59 + horizon),
+  };
+}
+
 export function computeHorizonFan(
   rows: PriceRow[],
   originIdx: number,
