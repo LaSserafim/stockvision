@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import type { EChartsOption } from 'echarts';
 import historicalMarketData from '../data/historicalMarketData.json';
 import { PRECISION_DIRECTION_TABLE, type StockTicker } from '../data/paperData';
 import { evaluateSeries, type PriceRow } from '../engine/forecastEngine';
+import { EChartBox } from './EChartBox';
 import { Glass3DCard } from './Glass3DCard';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -25,7 +27,6 @@ export function PrecisionDiagnosticSection() {
   const [threshold, setThreshold] = useState<ThresholdKey>('ape2');
   const [scatterStock, setScatterStock] = useState<StockTicker>('BBCA');
   const [scatterModel, setScatterModel] = useState<ScatterModel>('MA20');
-  const [hoveredDot, setHoveredDot] = useState<number | null>(null);
 
   useEffect(() => {
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -53,59 +54,142 @@ export function PrecisionDiagnosticSection() {
   const ma20Row = PRECISION_DIRECTION_TABLE.find((r) => r.model === 'MA20')!;
   const activeMa20 = ma20Row[threshold];
 
-  const scatter = useMemo(() => {
+  const scatterOption: EChartsOption = useMemo(() => {
     const res = evaluateSeries(
       MARKET_DATA[scatterStock],
       1,
       `${scatterStock}.JK`,
       'test-2025-2026'
     );
-    const w = 440;
-    const h = 280;
-    const padL = 46;
-    const padR = 16;
-    const padT = 18;
-    const padB = 34;
-    const limitPct = 10;
 
-    const toX = (pct: number) =>
-      padL + ((Math.max(-limitPct, Math.min(limitPct, pct)) + limitPct) / (2 * limitPct)) * (w - padL - padR);
-    const toY = (pct: number) =>
-      padT + (1 - (Math.max(-limitPct, Math.min(limitPct, pct)) + limitPct) / (2 * limitPct)) * (h - padT - padB);
+    const rightDots: Array<[number, number, string, number]> = [];
+    const wrongDots: Array<[number, number, string, number]> = [];
 
-    const dots = res.points.map((p, idx) => {
-      const actPct = ((p.actualPrice - p.originPrice) / p.originPrice) * 100;
-      const predPct = ((p.forecasts[scatterModel] - p.originPrice) / p.originPrice) * 100;
-      const ape = p.apePct[scatterModel];
-      const withinBand = ape <= activeThresholdObj.pctVal;
-      const dir = p.directionMatch[scatterModel];
-      return {
-        idx,
-        date: p.targetDate,
-        actPct,
-        predPct,
-        ape,
-        withinBand,
-        dir,
-        cx: toX(actPct),
-        cy: toY(predPct),
-      };
-    });
+    for (const p of res.points) {
+      const actPct = Number((((p.actualPrice - p.originPrice) / p.originPrice) * 100).toFixed(2));
+      const predPct = Number((((p.forecasts[scatterModel] - p.originPrice) / p.originPrice) * 100).toFixed(2));
+      const ape = Number(p.apePct[scatterModel].toFixed(2));
+      const entry: [number, number, string, number] = [actPct, predPct, p.targetDate, ape];
+      if (p.directionMatch[scatterModel] === 'wrong') {
+        wrongDots.push(entry);
+      } else if (p.directionMatch[scatterModel] === 'correct') {
+        rightDots.push(entry);
+      }
+    }
 
-    const bandDelta = activeThresholdObj.pctVal;
-    const bandPoly = [
-      `${toX(-limitPct)},${toY(-limitPct + bandDelta)}`,
-      `${toX(limitPct - bandDelta)},${toY(limitPct)}`,
-      `${toX(limitPct)},${toY(limitPct)}`,
-      `${toX(limitPct)},${toY(limitPct - bandDelta)}`,
-      `${toX(-limitPct + bandDelta)},${toY(-limitPct)}`,
-      `${toX(-limitPct)},${toY(-limitPct)}`,
-    ].join(' ');
+    const lim = 9;
+    const band = activeThresholdObj.pctVal;
 
-    return { w, h, padL, padR, padT, padB, limitPct, toX, toY, dots, bandPoly };
+    return {
+      animationDuration: 350,
+      backgroundColor: 'transparent',
+      tooltip: {
+        trigger: 'item',
+        confine: true,
+        backgroundColor: 'rgba(9, 13, 20, 0.94)',
+        borderColor: 'rgba(255, 255, 255, 0.18)',
+        textStyle: { color: '#f3f5f7', fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 },
+        formatter: (param: unknown) => {
+          const item = param as { seriesName?: string; value?: [number, number, string, number] };
+          const v = item.value;
+          if (!v) return '';
+          const color = item.seriesName === 'Wrong Direction' ? '#f87171' : '#34d399';
+          return [
+            `<div style="font-weight:700;color:${color};margin-bottom:3px">${v[2]} · ${item.seriesName}</div>`,
+            `<div>Actual Move: <b>${v[0] >= 0 ? '+' : ''}${v[0]}%</b></div>`,
+            `<div>${scatterModel} Forecast: <b>${v[1] >= 0 ? '+' : ''}${v[1]}%</b></div>`,
+            `<div>Price Error Margin: <b>${v[3]}%</b></div>`,
+          ].join('');
+        },
+      },
+      legend: {
+        top: 0,
+        right: 8,
+        textStyle: { color: '#b4becb', fontSize: 10 },
+        data: ['Right Direction', 'Wrong Direction'],
+      },
+      grid: { left: 52, right: 16, top: 34, bottom: 38 },
+      xAxis: {
+        type: 'value',
+        min: -lim,
+        max: lim,
+        name: 'Actual Daily Move (%)',
+        nameLocation: 'middle',
+        nameGap: 24,
+        nameTextStyle: { color: '#9aa5b5', fontSize: 10 },
+        axisLine: { lineStyle: { color: 'rgba(255,255,255,0.22)' } },
+        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.07)' } },
+        axisLabel: { color: '#8b96a6', fontSize: 9.5, fontFamily: 'IBM Plex Mono', formatter: (v: number) => `${v}%` },
+      },
+      yAxis: {
+        type: 'value',
+        min: -lim,
+        max: lim,
+        name: 'Predicted (%)',
+        nameLocation: 'middle',
+        nameGap: 36,
+        nameTextStyle: { color: '#9aa5b5', fontSize: 10 },
+        axisLine: { lineStyle: { color: 'rgba(255,255,255,0.22)' } },
+        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.07)' } },
+        axisLabel: { color: '#8b96a6', fontSize: 9.5, fontFamily: 'IBM Plex Mono', formatter: (v: number) => `${v}%` },
+      },
+      series: [
+        {
+          name: 'Perfect Line',
+          type: 'line',
+          data: [
+            [-lim, -lim],
+            [lim, lim],
+          ],
+          symbol: 'none',
+          silent: true,
+          lineStyle: { color: 'rgba(255,255,255,0.25)', width: 1.2, type: 'dashed' },
+        },
+        {
+          name: 'Upper Error Margin',
+          type: 'line',
+          data: [
+            [-lim, -lim + band],
+            [lim - band, lim],
+          ],
+          symbol: 'none',
+          silent: true,
+          lineStyle: { color: 'rgba(229, 184, 75, 0.5)', width: 1, type: 'dotted' },
+        },
+        {
+          name: 'Lower Error Margin',
+          type: 'line',
+          data: [
+            [-lim + band, -lim],
+            [lim, lim - band],
+          ],
+          symbol: 'none',
+          silent: true,
+          lineStyle: { color: 'rgba(229, 184, 75, 0.5)', width: 1, type: 'dotted' },
+        },
+        {
+          name: 'Right Direction',
+          type: 'scatter',
+          data: rightDots,
+          symbolSize: (val: number[]) => (val[3] <= band ? 7.5 : 4.5),
+          itemStyle: {
+            color: '#10b981',
+            opacity: 0.78,
+          },
+        },
+        {
+          name: 'Wrong Direction',
+          type: 'scatter',
+          data: wrongDots,
+          symbolSize: (val: number[]) => (val[3] <= band ? 8 : 4.5),
+          itemStyle: {
+            color: '#ef4444',
+            opacity: 0.85,
+          },
+        },
+      ],
+    };
   }, [scatterStock, scatterModel, activeThresholdObj.pctVal]);
-
-  const inspectedDot = hoveredDot !== null ? scatter.dots[hoveredDot] : null;
 
   return (
     <section
@@ -120,7 +204,7 @@ export function PrecisionDiagnosticSection() {
               Why forecasts that look close in price still miss direction
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-[#c6d0dd] sm:text-base">
-              Each dot below is a real trading day from 2025 to Oct 2026 ({scatter.dots.length} days for {scatterStock}). Even inside the shaded error band ({activeThresholdObj.label.toLowerCase()}), red dots in the opposite corners show forecasts predicting a rise on days the stock fell, or a drop on days it rose.
+              Each dot below is a real trading day from 2025 to Oct 2026 (434 days for {scatterStock}). Larger dots lie inside the {activeThresholdObj.label.toLowerCase()} error band, yet red dots show forecasts calling the wrong direction.
             </p>
 
             <Glass3DCard interactiveTilt={false} className="mt-6 p-4 sm:p-5">
@@ -130,10 +214,7 @@ export function PrecisionDiagnosticSection() {
                     <button
                       key={`sc-${tk}`}
                       type="button"
-                      onClick={() => {
-                        setHoveredDot(null);
-                        setScatterStock(tk);
-                      }}
+                      onClick={() => setScatterStock(tk)}
                       className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-bold transition-colors ${
                         scatterStock === tk
                           ? 'border-[#10b981] bg-[#10b981]/20 text-[#34d399]'
@@ -150,10 +231,7 @@ export function PrecisionDiagnosticSection() {
                     <button
                       key={`scm-${m}`}
                       type="button"
-                      onClick={() => {
-                        setHoveredDot(null);
-                        setScatterModel(m);
-                      }}
+                      onClick={() => setScatterModel(m)}
                       className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
                         scatterModel === m
                           ? 'border-[#e5b84b] bg-[#e5b84b]/18 text-[#e5b84b]'
@@ -167,105 +245,11 @@ export function PrecisionDiagnosticSection() {
               </div>
 
               <div className="rounded-xl border border-white/10 bg-[#05070a]/80 p-2.5">
-                <svg
-                  viewBox={`0 0 ${scatter.w} ${scatter.h}`}
-                  className="h-auto w-full select-none"
-                  role="img"
-                  aria-label={`Scatter plot of real ${scatterStock} actual vs ${scatterModel} predicted daily returns`}
-                >
-                  {/* Gridlines */}
-                  {[-8, -4, 0, 4, 8].map((pct) => (
-                    <g key={`sc-g-${pct}`}>
-                      <line
-                        x1={scatter.padL}
-                        x2={scatter.w - scatter.padR}
-                        y1={scatter.toY(pct)}
-                        y2={scatter.toY(pct)}
-                        stroke={pct === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.07)'}
-                      />
-                      <line
-                        x1={scatter.toX(pct)}
-                        x2={scatter.toX(pct)}
-                        y1={scatter.padT}
-                        y2={scatter.h - scatter.padB}
-                        stroke={pct === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.07)'}
-                      />
-                      <text
-                        x={scatter.padL - 8}
-                        y={scatter.toY(pct) + 3.5}
-                        textAnchor="end"
-                        fill="#8b96a6"
-                        fontSize="9"
-                        fontFamily="IBM Plex Mono"
-                      >
-                        {pct}%
-                      </text>
-                      <text
-                        x={scatter.toX(pct)}
-                        y={scatter.h - 16}
-                        textAnchor="middle"
-                        fill="#8b96a6"
-                        fontSize="9"
-                        fontFamily="IBM Plex Mono"
-                      >
-                        {pct}%
-                      </text>
-                    </g>
-                  ))}
-
-                  {/* Shaded error margin corridor */}
-                  <polygon
-                    points={scatter.bandPoly}
-                    fill="rgba(229, 184, 75, 0.10)"
-                    stroke="rgba(229, 184, 75, 0.32)"
-                    strokeDasharray="3 3"
-                  />
-
-                  {/* Scatter dots */}
-                  {scatter.dots.map((d) => {
-                    const isWrong = d.dir === 'wrong';
-                    const isActive = hoveredDot === d.idx;
-                    return (
-                      <circle
-                        key={`dot-${d.idx}`}
-                        cx={d.cx}
-                        cy={d.cy}
-                        r={isActive ? 5.5 : d.withinBand ? 3.2 : 2.1}
-                        fill={isWrong ? '#ef4444' : '#10b981'}
-                        opacity={d.withinBand ? 0.92 : 0.28}
-                        stroke={isActive ? '#ffffff' : 'none'}
-                        strokeWidth={isActive ? 1.5 : 0}
-                        className="cursor-pointer"
-                        onMouseEnter={() => setHoveredDot(d.idx)}
-                        onMouseLeave={() => setHoveredDot(null)}
-                      />
-                    );
-                  })}
-
-                  <text
-                    x={(scatter.padL + scatter.w - scatter.padR) / 2}
-                    y={scatter.h - 3}
-                    textAnchor="middle"
-                    fill="#9aa5b5"
-                    fontSize="9"
-                    fontFamily="IBM Plex Mono"
-                  >
-                    Actual Daily Move (%) · Highlighted dots = {activeThresholdObj.label}
-                  </text>
-                </svg>
-
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2 font-mono-num text-[11px] text-[#c8d0dc]">
-                  {inspectedDot ? (
-                    <span>
-                      {inspectedDot.date}: Predicted {inspectedDot.predPct >= 0 ? '+' : ''}
-                      {inspectedDot.predPct.toFixed(2)}% vs Actual {inspectedDot.actPct >= 0 ? '+' : ''}
-                      {inspectedDot.actPct.toFixed(2)}% (Error {inspectedDot.ape.toFixed(2)}%)
-                    </span>
-                  ) : (
-                    <span>Hover any dot to inspect a real trading day ({scatterStock}, {scatterModel})</span>
-                  )}
-                  <span className="text-[#f87171]">Red = Wrong direction</span>
-                </div>
+                <EChartBox
+                  option={scatterOption}
+                  height={295}
+                  ariaLabel={`Scatter plot of real ${scatterStock} actual vs ${scatterModel} predicted daily returns`}
+                />
               </div>
             </Glass3DCard>
           </div>

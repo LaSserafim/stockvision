@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { motion } from 'framer-motion';
+import type { EChartsOption } from 'echarts';
 import historicalMarketData from '../data/historicalMarketData.json';
 import { PAPER_META, WORKED_EXAMPLE_BBCA } from '../data/paperData';
 import type { PriceRow } from '../engine/forecastEngine';
+import { EChartBox } from './EChartBox';
 import { Glass3DCard } from './Glass3DCard';
 
 const MARKET_SERIES = historicalMarketData as Record<'BBCA' | 'BBRI' | 'BMRI', PriceRow[]>;
@@ -16,7 +18,6 @@ interface HeroSectionProps {
 export function HeroSection({ onOpenLab, onOpenRecord }: HeroSectionProps) {
   const heroRef = useRef<HTMLElement | null>(null);
   const [viewMode, setViewMode] = useState<'comparison' | 'anatomy'>('comparison');
-  const [hoveredStep, setHoveredStep] = useState<number | null>(null);
 
   useEffect(() => {
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -30,12 +31,6 @@ export function HeroSection({ onOpenLab, onOpenRecord }: HeroSectionProps) {
         stagger: 0.08,
         ease: 'power2.out',
       });
-
-      gsap.fromTo(
-        '.sv-hero-draw',
-        { strokeDashoffset: 700 },
-        { strokeDashoffset: 0, duration: 1.0, delay: 0.25, stagger: 0.14, ease: 'power2.out' }
-      );
     }, heroRef);
 
     return () => ctx.revert();
@@ -43,109 +38,234 @@ export function HeroSection({ onOpenLab, onOpenRecord }: HeroSectionProps) {
 
   const ex = WORKED_EXAMPLE_BBCA;
 
-  // Pull the real 14-session BBCA lead-in through 2 Jan 2025 -> 3 Jan 2025.
-  const leadIn = useMemo(() => {
+  // Build 32 real BBCA.JK trading days (Dec 2024 to Jan 2025) centered on 2-3 Jan 2025.
+  const chartData = useMemo(() => {
     const bbca = MARKET_SERIES.BBCA;
-    const originIdx = bbca.findIndex((r) => r.date === '2025-01-02');
-    const startIdx = Math.max(20, originIdx - 12);
-    const items: Array<{ date: string; actual: number; ma20: number }> = [];
+    const targetJan3Idx = bbca.findIndex((r) => r.date === '2025-01-03');
+    const startIdx = Math.max(20, targetJan3Idx - 18);
+    const endIdx = Math.min(bbca.length - 1, targetJan3Idx + 13);
 
-    for (let i = startIdx; i <= originIdx; i += 1) {
-      const ma20 =
-        bbca.slice(i - 19, i + 1).reduce((acc, row) => acc + row.adjClose, 0) / 20;
-      items.push({ date: bbca[i].date, actual: bbca[i].adjClose, ma20 });
+    const dates: string[] = [];
+    const candles: Array<[number, number, number, number]> = [];
+    const closes: number[] = [];
+    const ma20Series: number[] = [];
+    const ma20Errors: Array<{ value: number; itemStyle: { color: string }; wrongDir: boolean; gapIdr: number }> = [];
+    const persistErrors: number[] = [];
+
+    for (let i = startIdx; i <= endIdx; i += 1) {
+      const row = bbca[i];
+      const prev = bbca[i - 1];
+      const ratio = row.close > 0 ? row.adjClose / row.close : 1;
+
+      const openAdj = Number((row.open * ratio).toFixed(2));
+      const closeAdj = Number(row.adjClose.toFixed(2));
+      const lowAdj = Number((row.low * ratio).toFixed(2));
+      const highAdj = Number((row.high * ratio).toFixed(2));
+
+      // MA20 forecast made at prior close (i - 1) predicting day i
+      const ma20Pred = Number(
+        (bbca.slice(i - 20, i).reduce((sum, r) => sum + r.adjClose, 0) / 20).toFixed(2)
+      );
+      const apeMa20 = Number(((Math.abs(closeAdj - ma20Pred) / closeAdj) * 100).toFixed(2));
+      const apePersist = Number(((Math.abs(closeAdj - prev.adjClose) / closeAdj) * 100).toFixed(2));
+      const gapIdr = Number(Math.abs(closeAdj - ma20Pred).toFixed(2));
+
+      const actMove = closeAdj - prev.adjClose;
+      const predMove = ma20Pred - prev.adjClose;
+      const wrongDir = actMove !== 0 && (predMove === 0 || Math.sign(actMove) !== Math.sign(predMove));
+
+      dates.push(row.date);
+      candles.push([openAdj, closeAdj, lowAdj, highAdj]);
+      closes.push(closeAdj);
+      ma20Series.push(ma20Pred);
+      ma20Errors.push({
+        value: apeMa20,
+        wrongDir,
+        gapIdr,
+        itemStyle: {
+          color:
+            row.date === '2025-01-03'
+              ? '#e5b84b'
+              : wrongDir
+              ? 'rgba(239, 68, 68, 0.85)'
+              : 'rgba(16, 185, 129, 0.78)',
+        },
+      });
+      persistErrors.push(apePersist);
     }
-    return {
-      history: items,
-      origin: items[items.length - 1],
-      targetActual: bbca[originIdx + 1].adjClose,
-      targetDate: bbca[originIdx + 1].date,
-      ma20Forecast: items[items.length - 1].ma20,
-    };
+
+    return { dates, candles, closes, ma20Series, ma20Errors, persistErrors };
   }, []);
 
-  const geom = useMemo(() => {
-    const w = 510;
-    const h = 248;
-    const padL = 56;
-    const padR = 16;
-    const padT = 28;
-    const padB = 34;
-
-    const allPrices = [
-      ...leadIn.history.map((d) => d.actual),
-      ...leadIn.history.map((d) => d.ma20),
-      leadIn.targetActual,
-      leadIn.ma20Forecast,
-      leadIn.targetActual * 1.022,
-      leadIn.targetActual * 0.978,
-    ];
-    const minP = Math.min(...allPrices);
-    const maxP = Math.max(...allPrices);
-    const yMin = Math.floor((minP - 45) / 50) * 50;
-    const yMax = Math.ceil((maxP + 45) / 50) * 50;
-
-    // Reserve the right 120px span exclusively for the 2 Jan -> 3 Jan forecast divergence.
-    const xOrigin = 276;
-    const xTarget = 396;
-    const xEnd = w - padR;
-    const histCount = Math.max(1, leadIn.history.length - 1);
-    const toX = (col: number) =>
-      col <= histCount ? padL + (col / histCount) * (xOrigin - padL) : xTarget;
-    const toY = (price: number) => padT + (1 - (price - yMin) / (yMax - yMin)) * (h - padT - padB);
-
-    const actualHistoryPath = leadIn.history
-      .map((d, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(d.actual).toFixed(1)}`)
-      .join(' ');
-    const ma20HistoryPath = leadIn.history
-      .map((d, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(d.ma20).toFixed(1)}`)
-      .join(' ');
-
-    const yOrigin = toY(leadIn.origin.actual);
-    const yForecast = toY(leadIn.ma20Forecast);
-    const yTarget = toY(leadIn.targetActual);
-    const yBandTop = toY(leadIn.targetActual * 1.02);
-    const yBandBot = toY(leadIn.targetActual * 0.98);
-
-    const yTicks = [yMin + 50, Math.round((yMin + yMax) / 2), yMax - 50];
-
+  const heroChartOption: EChartsOption = useMemo(() => {
+    const jan3Index = chartData.dates.indexOf('2025-01-03');
     return {
-      w,
-      h,
-      padL,
-      padR,
-      padT,
-      padB,
-      toX,
-      toY,
-      actualHistoryPath,
-      ma20HistoryPath,
-      xOrigin,
-      xTarget,
-      xEnd,
-      yOrigin,
-      yForecast,
-      yTarget,
-      yBandTop,
-      yBandBot,
-      yTicks,
+      animationDuration: 650,
+      backgroundColor: 'transparent',
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        axisPointer: {
+          type: 'cross',
+          link: [{ xAxisIndex: 'all' }],
+          lineStyle: { color: 'rgba(255,255,255,0.28)', type: 'dashed' },
+          crossStyle: { color: 'rgba(255,255,255,0.28)' },
+        },
+        backgroundColor: 'rgba(9, 13, 20, 0.94)',
+        borderColor: 'rgba(255, 255, 255, 0.18)',
+        borderWidth: 1,
+        textStyle: { color: '#f3f5f7', fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [];
+          if (list.length === 0) return '';
+          const idx = (list[0] as { dataIndex?: number }).dataIndex ?? 0;
+          const date = chartData.dates[idx];
+          const actual = chartData.closes[idx];
+          const ma20 = chartData.ma20Series[idx];
+          const errInfo = chartData.ma20Errors[idx];
+          const pErr = chartData.persistErrors[idx];
+          const dirBadge = errInfo.wrongDir
+            ? '<span style="color:#f87171;font-weight:700">Wrong direction</span>'
+            : '<span style="color:#34d399;font-weight:700">Right direction</span>';
+          return [
+            `<div style="font-weight:700;margin-bottom:4px;color:#e5b84b">${date} · BBCA.JK</div>`,
+            `<div>Actual Close: <b>IDR ${actual.toLocaleString('en-US', { minimumFractionDigits: 2 })}</b></div>`,
+            `<div>20-Day Avg Forecast: <b>IDR ${ma20.toLocaleString('en-US', { minimumFractionDigits: 2 })}</b></div>`,
+            `<div>MA20 Error Margin: <b>IDR ${errInfo.gapIdr}</b> (${errInfo.value}%)</div>`,
+            `<div>Today's Price Error: <b>${pErr}%</b></div>`,
+            `<div style="margin-top:4px">${dirBadge}</div>`,
+          ].join('');
+        },
+      },
+      axisPointer: {
+        link: [{ xAxisIndex: 'all' }],
+      },
+      grid: [
+        { left: 54, right: 16, top: 26, height: '52%' },
+        { left: 54, right: 16, top: '69%', height: '21%' },
+      ],
+      xAxis: [
+        {
+          type: 'category',
+          data: chartData.dates,
+          boundaryGap: true,
+          axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
+          axisLabel: { show: false },
+          axisTick: { show: false },
+        },
+        {
+          type: 'category',
+          gridIndex: 1,
+          data: chartData.dates,
+          boundaryGap: true,
+          axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
+          axisLabel: {
+            color: '#8b96a6',
+            fontSize: 9.5,
+            fontFamily: 'IBM Plex Mono',
+            interval: 6,
+            formatter: (v: string) => v.slice(5),
+          },
+          axisTick: { show: false },
+        },
+      ],
+      yAxis: [
+        {
+          scale: true,
+          splitNumber: 3,
+          axisLine: { show: false },
+          splitLine: { lineStyle: { color: 'rgba(255,255,255,0.07)' } },
+          axisLabel: {
+            color: '#8b96a6',
+            fontSize: 9.5,
+            fontFamily: 'IBM Plex Mono',
+            formatter: (v: number) => v.toLocaleString(),
+          },
+        },
+        {
+          gridIndex: 1,
+          splitNumber: 2,
+          axisLine: { show: false },
+          splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
+          axisLabel: {
+            color: '#8b96a6',
+            fontSize: 9,
+            fontFamily: 'IBM Plex Mono',
+            formatter: (v: number) => `${v}%`,
+          },
+        },
+      ],
+      series: [
+        {
+          name: 'BBCA Price (OHLC)',
+          type: 'candlestick',
+          data: chartData.candles,
+          itemStyle: {
+            color: '#10b981',
+            color0: '#ef4444',
+            borderColor: '#34d399',
+            borderColor0: '#f87171',
+          },
+          markLine:
+            jan3Index >= 0
+              ? {
+                  symbol: ['none', 'none'],
+                  silent: true,
+                  lineStyle: { color: '#e5b84b', type: 'dashed', width: 1.2 },
+                  label: {
+                    show: true,
+                    formatter: '3 Jan',
+                    color: '#e5b84b',
+                    fontSize: 9.5,
+                    fontFamily: 'IBM Plex Mono',
+                    position: 'end',
+                  },
+                  data: [{ xAxis: jan3Index }],
+                }
+              : undefined,
+        },
+        {
+          name: '20-Day Average (MA20)',
+          type: 'line',
+          data: chartData.ma20Series,
+          smooth: 0.25,
+          showSymbol: false,
+          lineStyle: { color: '#e5b84b', width: 2 },
+        },
+        {
+          name: 'MA20 Error (%)',
+          type: 'bar',
+          xAxisIndex: 1,
+          yAxisIndex: 1,
+          data: chartData.ma20Errors,
+          barWidth: '58%',
+          markLine: {
+            symbol: ['none', 'none'],
+            silent: true,
+            lineStyle: { color: 'rgba(255,255,255,0.28)', type: 'dashed', width: 1 },
+            label: {
+              show: true,
+              formatter: '2%',
+              color: '#9aa5b5',
+              fontSize: 8.5,
+              position: 'insideEndTop',
+            },
+            data: [{ yAxis: 2 }],
+          },
+        },
+        {
+          name: "Today's Price Error (%)",
+          type: 'line',
+          xAxisIndex: 1,
+          yAxisIndex: 1,
+          data: chartData.persistErrors,
+          smooth: 0.2,
+          showSymbol: false,
+          lineStyle: { color: '#34d399', width: 1.5, type: 'dotted' },
+        },
+      ],
     };
-  }, [leadIn]);
-
-  const activePoint =
-    hoveredStep !== null
-      ? hoveredStep < leadIn.history.length
-        ? {
-            label: leadIn.history[hoveredStep].date,
-            actual: leadIn.history[hoveredStep].actual,
-            ma20: leadIn.history[hoveredStep].ma20,
-          }
-        : {
-            label: `${leadIn.targetDate} (Next Day)`,
-            actual: leadIn.targetActual,
-            ma20: leadIn.ma20Forecast,
-          }
-      : null;
+  }, [chartData]);
 
   return (
     <section
@@ -216,17 +336,17 @@ export function HeroSection({ onOpenLab, onOpenRecord }: HeroSectionProps) {
         </div>
 
         <aside
-          aria-label="Real BBCA example: 2 to 3 January 2025"
+          aria-label="Real BBCA 2-chart synchronized view: Dec 2024 to Jan 2025"
           className="sv-hero-reveal lg:col-span-6"
         >
-          <Glass3DCard accent="neutral" className="p-5 sm:p-6">
+          <Glass3DCard accent="neutral" interactiveTilt={false} className="p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
               <div>
                 <h2 className="text-base font-bold text-[#f3f5f7]">
-                  Real Example: BBCA on 2 to 3 Jan 2025
+                  Real BBCA Price &amp; Daily Forecast Error (Dec 2024 to Jan 2025)
                 </h2>
                 <p className="mt-0.5 text-xs text-[#9aa5b5]">
-                  How a 20-day average forecast looked close in price while predicting the wrong direction
+                  Top: OHLC candlesticks vs 20-day average · Bottom: daily error % (red = wrong direction)
                 </p>
               </div>
 
@@ -240,7 +360,7 @@ export function HeroSection({ onOpenLab, onOpenRecord }: HeroSectionProps) {
                       : 'text-[#9aa5b5] hover:text-white'
                   }`}
                 >
-                  Price &amp; Error Gap
+                  2-Chart View
                 </button>
                 <button
                   type="button"
@@ -251,249 +371,36 @@ export function HeroSection({ onOpenLab, onOpenRecord }: HeroSectionProps) {
                       : 'text-[#9aa5b5] hover:text-white'
                   }`}
                 >
-                  Error Comparison
+                  3 Jan Breakdown
                 </button>
               </div>
             </div>
 
             {viewMode === 'comparison' ? (
               <div className="mt-4 space-y-4">
-                <div className="rounded-xl border border-white/10 bg-[#05070a]/75 p-3">
-                  <svg
-                    viewBox={`0 0 ${geom.w} ${geom.h}`}
-                    className="h-auto w-full select-none"
-                    role="img"
-                    aria-label="Real BBCA trajectory leading to 2 January 2025 and the 3 January divergence between the 20-day average forecast and the actual closing price"
-                  >
-                    <defs>
-                      <linearGradient id="svHeroGapFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#ef4444" stopOpacity="0.32" />
-                        <stop offset="100%" stopColor="#10b981" stopOpacity="0.12" />
-                      </linearGradient>
-                    </defs>
-
-                    {geom.yTicks.map((tick) => {
-                      const ty = geom.toY(tick);
-                      return (
-                        <g key={tick}>
-                          <line
-                            x1={geom.padL}
-                            x2={geom.w - geom.padR}
-                            y1={ty}
-                            y2={ty}
-                            stroke="rgba(255,255,255,0.08)"
-                          />
-                          <text
-                            x={geom.padL - 8}
-                            y={ty + 3.5}
-                            textAnchor="end"
-                            fill="#8b96a6"
-                            fontSize="9.5"
-                            fontFamily="IBM Plex Mono"
-                          >
-                            {tick.toLocaleString()}
-                          </text>
-                        </g>
-                      );
-                    })}
-
-                    {/* Clean +/-2% error band around the 3 Jan target column */}
-                    <rect
-                      x={geom.xOrigin}
-                      y={geom.yBandTop}
-                      width={geom.xEnd - geom.xOrigin}
-                      height={geom.yBandBot - geom.yBandTop}
-                      rx="4"
-                      fill="rgba(16, 185, 129, 0.08)"
-                      stroke="rgba(16, 185, 129, 0.25)"
-                      strokeDasharray="3 3"
-                    />
-                    <text
-                      x={geom.xEnd - 8}
-                      y={geom.yBandBot - 7}
-                      textAnchor="end"
-                      fill="#34d399"
-                      fontSize="8.5"
-                      fontFamily="IBM Plex Mono"
-                    >
-                      Within +/-2% error band
-                    </text>
-
-                    {/* Divergence wedge between forecast and actual */}
-                    <polygon
-                      points={`${geom.xOrigin},${geom.yOrigin} ${geom.xTarget},${geom.yForecast} ${geom.xTarget},${geom.yTarget}`}
-                      fill="url(#svHeroGapFill)"
-                    />
-
-                    {/* Real 13-day BBCA close history */}
-                    <path
-                      d={geom.actualHistoryPath}
-                      fill="none"
-                      stroke="#94a3b8"
-                      strokeWidth="1.8"
-                      strokeDasharray="700"
-                      className="sv-hero-draw"
-                    />
-
-                    {/* Real trailing 20-day average curve */}
-                    <path
-                      d={geom.ma20HistoryPath}
-                      fill="none"
-                      stroke="#e5b84b"
-                      strokeWidth="1.6"
-                      strokeDasharray="4 3"
-                      opacity="0.85"
-                    />
-
-                    {/* MA20 predicted upward jump vs actual downward drop */}
-                    <line
-                      x1={geom.xOrigin}
-                      y1={geom.yOrigin}
-                      x2={geom.xTarget}
-                      y2={geom.yForecast}
-                      stroke="#f87171"
-                      strokeWidth="2.8"
-                    />
-                    <line
-                      x1={geom.xOrigin}
-                      y1={geom.yOrigin}
-                      x2={geom.xTarget}
-                      y2={geom.yTarget}
-                      stroke="#10b981"
-                      strokeWidth="2.8"
-                    />
-
-                    {/* Clean margin-of-error bracket between prediction and actual */}
-                    <line
-                      x1={geom.xTarget}
-                      y1={geom.yForecast}
-                      x2={geom.xTarget}
-                      y2={geom.yTarget}
-                      stroke="#e5b84b"
-                      strokeWidth="1.8"
-                      strokeDasharray="3 2"
-                    />
-
-                    <circle cx={geom.xOrigin} cy={geom.yOrigin} r="4.8" fill="#f3f5f7" stroke="#06080b" strokeWidth="1.5" />
-                    <circle cx={geom.xTarget} cy={geom.yForecast} r="5.5" fill="#f87171" stroke="#06080b" strokeWidth="1.5" />
-                    <circle cx={geom.xTarget} cy={geom.yTarget} r="5.5" fill="#10b981" stroke="#06080b" strokeWidth="1.5" />
-
-                    {/* Non-overlapping crisp labels */}
-                    <rect
-                      x={geom.xOrigin - 44}
-                      y={geom.yOrigin + 12}
-                      width="88"
-                      height="18"
-                      rx="4"
-                      fill="rgba(6, 8, 11, 0.9)"
-                      stroke="rgba(255, 255, 255, 0.22)"
-                      strokeWidth="0.7"
-                    />
-                    <text
-                      x={geom.xOrigin}
-                      y={geom.yOrigin + 24}
-                      textAnchor="middle"
-                      fill="#f3f5f7"
-                      fontSize="9"
-                      fontFamily="IBM Plex Mono"
-                      fontWeight="600"
-                    >
-                      2 Jan: 9,023.97
-                    </text>
-
-                    <text
-                      x={geom.xTarget}
-                      y={geom.yForecast - 12}
-                      textAnchor="middle"
-                      fill="#f87171"
-                      fontSize="9.5"
-                      fontFamily="IBM Plex Mono"
-                      fontWeight="600"
-                    >
-                      Forecast: 9,108.28 (+0.93%)
-                    </text>
-
-                    <text
-                      x={geom.xTarget}
-                      y={geom.yTarget + 18}
-                      textAnchor="middle"
-                      fill="#34d399"
-                      fontSize="9.5"
-                      fontFamily="IBM Plex Mono"
-                      fontWeight="600"
-                    >
-                      Actual: 8,978.39 (-0.51%)
-                    </text>
-
-                    <rect
-                      x={geom.xTarget + 8}
-                      y={(geom.yForecast + geom.yTarget) / 2 - 10}
-                      width="90"
-                      height="20"
-                      rx="4"
-                      fill="rgba(6, 8, 11, 0.9)"
-                      stroke="rgba(229, 184, 75, 0.55)"
-                      strokeWidth="0.8"
-                    />
-                    <text
-                      x={geom.xTarget + 53}
-                      y={(geom.yForecast + geom.yTarget) / 2 + 3}
-                      textAnchor="middle"
-                      fill="#e5b84b"
-                      fontSize="9"
-                      fontFamily="IBM Plex Mono"
-                      fontWeight="600"
-                    >
-                      Gap: IDR 129.89
-                    </text>
-
-                    <text x={geom.padL} y={geom.h - 10} fill="#8a96a6" fontSize="9.5" fontFamily="IBM Plex Mono">
-                      Dec 2024 lead-in
-                    </text>
-                    <text x={geom.xOrigin} y={geom.h - 10} textAnchor="middle" fill="#c8d0dc" fontSize="9.5" fontFamily="IBM Plex Mono">
-                      2 Jan
-                    </text>
-                    <text x={geom.xTarget} y={geom.h - 10} textAnchor="middle" fill="#c8d0dc" fontSize="9.5" fontFamily="IBM Plex Mono">
-                      3 Jan
-                    </text>
-
-                    {/* Interactive hover hit zones across real days */}
-                    {Array.from({ length: leadIn.history.length + 1 }).map((_, idx) => (
-                      <rect
-                        key={`hero-hit-${idx}`}
-                        x={geom.toX(idx) - 14}
-                        y={geom.padT}
-                        width={28}
-                        height={geom.h - geom.padT - geom.padB}
-                        fill="transparent"
-                        className="cursor-crosshair"
-                        onMouseEnter={() => setHoveredStep(idx)}
-                        onMouseLeave={() => setHoveredStep(null)}
-                      />
-                    ))}
-                  </svg>
-
-                  {activePoint && (
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/12 bg-black/50 px-3 py-1.5 font-mono-num text-[11px] text-[#e2e8f0]">
-                      <span>{activePoint.label}</span>
-                      <span>
-                        Price: IDR {activePoint.actual.toFixed(2)} · 20d Avg: IDR {activePoint.ma20.toFixed(2)}
-                      </span>
-                    </div>
-                  )}
+                <div className="rounded-xl border border-white/10 bg-[#05070a]/75 p-2 sm:p-3">
+                  <EChartBox
+                    option={heroChartOption}
+                    height={310}
+                    ariaLabel="Synchronized two-panel BBCA candlestick and daily prediction error chart from December 2024 to January 2025"
+                  />
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-2 pt-2 text-[11px] text-[#9aa5b5]">
+                    <span>Hover any candle or bar to inspect exact price, forecast, and error %</span>
+                    <span className="font-mono-num text-[#e5b84b]">Gold line = 20-Day Avg</span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-xl border border-[#10b981]/30 bg-[#10b981]/10 p-3">
-                    <div className="text-xs text-[#b4becb]">Price Gap</div>
+                    <div className="text-xs text-[#b4becb]">3 Jan Price Gap</div>
                     <div className="font-mono-num mt-0.5 text-xl font-bold text-[#34d399]">
                       {ex.apePct}% off
                     </div>
-                    <div className="mt-0.5 text-xs text-[#d3dbe6]">Looks accurate at a glance</div>
+                    <div className="mt-0.5 text-xs text-[#d3dbe6]">IDR 9,108.28 vs 8,978.39</div>
                   </div>
 
                   <div className="rounded-xl border border-[#ef4444]/35 bg-[#ef4444]/10 p-3">
-                    <div className="text-xs text-[#b4becb]">Direction Call</div>
+                    <div className="text-xs text-[#b4becb]">3 Jan Direction</div>
                     <div className="font-mono-num mt-0.5 text-xl font-bold text-[#f87171]">
                       Wrong way
                     </div>
@@ -532,14 +439,10 @@ export function HeroSection({ onOpenLab, onOpenRecord }: HeroSectionProps) {
                 </div>
 
                 <p className="text-xs leading-relaxed text-[#b4becb]">
-                  On this day, the 20-day moving average produced 2.85x more price error than simply holding yesterday’s price, while predicting an upward bounce right before a drop.
+                  On 3 Jan 2025, the 20-day moving average produced 2.85x more price error than simply holding 2 Jan’s price, while predicting an upward bounce right before a drop.
                 </p>
               </motion.div>
             )}
-
-            <p className="mt-4 border-t border-white/10 pt-3 text-xs leading-relaxed text-[#9aa5b5]">
-              Source: BBCA.JK real daily prices (Dec 2024 to 3 Jan 2025). This was the first case in the 2025 test period where a 20-day average landed within 2% of the price yet called the wrong direction.
-            </p>
           </Glass3DCard>
         </aside>
       </div>

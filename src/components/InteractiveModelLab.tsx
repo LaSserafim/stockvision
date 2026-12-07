@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import type { EChartsOption, SeriesOption } from 'echarts';
 import historicalMarketData from '../data/historicalMarketData.json';
 import type { ModelId, StockTicker } from '../data/paperData';
 import {
@@ -14,6 +15,7 @@ import {
   type EvaluationWindowId,
   type PriceRow,
 } from '../engine/forecastEngine';
+import { EChartBox } from './EChartBox';
 import { Glass3DCard } from './Glass3DCard';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -49,7 +51,6 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
   const [horizon, setHorizon] = useState<1 | 5 | 20>(1);
   const [fanAnchorModel, setFanAnchorModel] = useState<ModelId>('Persistence');
   const [errorFocusModel, setErrorFocusModel] = useState<Exclude<ModelId, 'Persistence'>>('LR60');
-  const [hoveredFanH, setHoveredFanH] = useState<number | null>(null);
 
   const [visibleModels, setVisibleModels] = useState<Record<ModelId, boolean>>({
     Persistence: true,
@@ -183,187 +184,394 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
     setVisibleModels((prev) => ({ ...prev, [model]: !prev[model] }));
   };
 
-  const chartGeom = useMemo(() => {
-    if (points.length === 0) return null;
-    const width = 880;
-    const priceHeight = 272;
-    const ddTop = 290;
-    const ddHeight = 64;
-    const totalHeight = 372;
-    const padL = 62;
-    const padR = 20;
-    const padT = 22;
-
-    const allValues: number[] = [];
-    for (const p of points) {
-      allValues.push(p.high, p.low, p.actualPrice);
-      (Object.keys(visibleModels) as ModelId[]).forEach((m) => {
-        if (visibleModels[m]) allValues.push(p.forecasts[m]);
-      });
-    }
-    if (lrSegment) {
-      allValues.push(lrSegment.startVal, lrSegment.targetVal);
-    }
-
-    const minVal = Math.min(...allValues);
-    const maxVal = Math.max(...allValues);
-    const span = Math.max(1, maxVal - minVal);
-    const yMin = minVal - span * 0.08;
-    const yMax = maxVal + span * 0.08;
-
-    const toX = (i: number) =>
-      padL + (i / Math.max(1, points.length - 1)) * (width - padL - padR);
-    const toY = (v: number) =>
-      padT + (1 - (v - yMin) / (yMax - yMin)) * (priceHeight - padT - 14);
-
-    const minDd = Math.min(-0.14, ...points.map((p) => p.drawdown20));
-    const toDdY = (dd: number) => ddTop + (dd / minDd) * ddHeight;
-
-    const buildPath = (getter: (p: (typeof points)[number]) => number) =>
-      points
-        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(getter(p)).toFixed(1)}`)
-        .join(' ');
-
-    const actualFillPath = [
-      `M ${toX(0).toFixed(1)} ${priceHeight - 14}`,
-      ...points.map((p, i) => `L ${toX(i).toFixed(1)} ${toY(p.actualPrice).toFixed(1)}`),
-      `L ${toX(points.length - 1).toFixed(1)} ${priceHeight - 14}`,
-      'Z',
-    ].join(' ');
-
-    const ddAreaPath = [
-      `M ${toX(0).toFixed(1)} ${ddTop}`,
-      ...points.map((p, i) => `L ${toX(i).toFixed(1)} ${toDdY(Math.min(0, p.drawdown20)).toFixed(1)}`),
-      `L ${toX(points.length - 1).toFixed(1)} ${ddTop}`,
-      'Z',
-    ].join(' ');
-
-    const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => {
-      const val = yMin + (1 - t) * (yMax - yMin);
-      return { y: padT + t * (priceHeight - padT - 14), label: Math.round(val).toLocaleString() };
-    });
-
-    const candleStride = Math.max(1, Math.floor(points.length / 150));
-    const candleWidth = Math.max(2, Math.min(7.5, ((width - padL - padR) / (points.length / candleStride)) * 0.54));
-
-    return {
-      width,
-      priceHeight,
-      ddTop,
-      ddHeight,
-      totalHeight,
-      padL,
-      padR,
-      padT,
-      toX,
-      toY,
-      toDdY,
-      buildPath,
-      actualFillPath,
-      ddAreaPath,
-      yTicks,
-      candleStride,
-      candleWidth,
-      stressThresholdY: toDdY(-0.1),
-    };
-  }, [points, visibleModels, lrSegment]);
-
-  const fanGeom = useMemo(() => {
-    if (fanSteps.length === 0) return null;
-    const width = 540;
-    const height = 276;
-    const padL = 56;
-    const padR = 78;
-    const padT = 22;
-    const padB = 34;
-
-    const vals: number[] = [];
-    for (const s of fanSteps) {
-      vals.push(s.bands.p95Low, s.bands.p95High);
-      if (s.actual !== null) vals.push(s.actual);
-      (Object.keys(visibleModels) as ModelId[]).forEach((m) => {
-        if (visibleModels[m]) vals.push(s.forecasts[m]);
-      });
-    }
-
-    const minV = Math.min(...vals);
-    const maxV = Math.max(...vals);
-    const span = Math.max(1, maxV - minV);
-    const yMin = minV - span * 0.1;
-    const yMax = maxV + span * 0.1;
-
-    const toX = (h: number) => padL + (h / 20) * (width - padL - padR);
-    const toY = (v: number) => padT + (1 - (v - yMin) / (yMax - yMin)) * (height - padT - padB);
-
-    const buildBand = (lowKey: keyof (typeof fanSteps)[0]['bands'], highKey: keyof (typeof fanSteps)[0]['bands']) => {
-      const upper = fanSteps.map((s) => `${toX(s.h).toFixed(1)},${toY(s.bands[highKey]).toFixed(1)}`).join(' ');
-      const lower = [...fanSteps]
-        .reverse()
-        .map((s) => `${toX(s.h).toFixed(1)},${toY(s.bands[lowKey]).toFixed(1)}`)
-        .join(' ');
-      return `${upper} ${lower}`;
-    };
-
-    const buildEdgePath = (key: keyof (typeof fanSteps)[0]['bands']) =>
-      fanSteps.map((s, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(s.h).toFixed(1)} ${toY(s.bands[key]).toFixed(1)}`).join(' ');
-
-    const buildModelPath = (m: ModelId) =>
-      fanSteps.map((s, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(s.h).toFixed(1)} ${toY(s.forecasts[m]).toFixed(1)}`).join(' ');
-
-    const realizedSteps = fanSteps.filter((s) => s.actual !== null);
-    const actualPath = realizedSteps
-      .map((s, idx) => `${idx === 0 ? 'M' : 'L'} ${toX(s.h).toFixed(1)} ${toY(s.actual as number).toFixed(1)}`)
-      .join(' ');
-
-    const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => {
-      const val = yMin + (1 - t) * (yMax - yMin);
-      return { y: padT + t * (height - padT - padB), label: Math.round(val).toLocaleString() };
-    });
-
-    // De-conflict end labels at t+20 so text never overlaps.
-    const lastStep = fanSteps[fanSteps.length - 1];
-    const endMarkers: Array<{ id: string; label: string; y: number; color: string }> = [];
-    if (lastStep.actual !== null) {
-      endMarkers.push({ id: 'Actual', label: 'Actual', y: toY(lastStep.actual), color: '#f3f5f7' });
-    }
-    (['Persistence', 'MA20', 'LR60', 'MA50', 'Drift60'] as ModelId[]).forEach((m) => {
-      if (visibleModels[m]) {
-        const shortTag = m === 'Persistence' ? 'Today' : m;
-        endMarkers.push({ id: m, label: shortTag, y: toY(lastStep.forecasts[m]), color: MODEL_COLORS[m] });
+  const handleMainChartHighlight = useCallback(
+    (idx: number) => {
+      if (!isStepping && idx >= 0 && idx < points.length) {
+        setSelectedIdx(idx);
       }
+    },
+    [isStepping, points.length]
+  );
+
+  // Main 2-panel ECharts option: Candlesticks + Model Forecasts + Fitted LR60 + 20d Drawdown Subchart.
+  const mainChartOption: EChartsOption = useMemo(() => {
+    if (points.length === 0) return {};
+
+    const dates = points.map((p) => p.targetDate);
+    const candles = points.map((p) => {
+      const row = activeRows[p.index];
+      const ratio = row && row.close > 0 ? row.adjClose / row.close : 1;
+      return [
+        Number((p.open * ratio).toFixed(2)),
+        Number(p.originPrice.toFixed(2)),
+        Number((p.low * ratio).toFixed(2)),
+        Number((p.high * ratio).toFixed(2)),
+      ];
     });
-    endMarkers.sort((a, b) => a.y - b.y);
-    for (let i = 1; i < endMarkers.length; i += 1) {
-      if (endMarkers[i].y - endMarkers[i - 1].y < 13) {
-        endMarkers[i].y = endMarkers[i - 1].y + 13;
+    const actuals = points.map((p) => Number(p.actualPrice.toFixed(2)));
+    const drawdowns = points.map((p) => Number((p.drawdown20 * 100).toFixed(2)));
+
+    const lrFitData: Array<number | null> = points.map(() => null);
+    if (lrSegment && visibleModels.LR60 && activePointIndex >= 8) {
+      const startPt = Math.max(0, activePointIndex - Math.min(59, activePointIndex));
+      const span = Math.max(1, activePointIndex - startPt);
+      for (let i = startPt; i <= activePointIndex; i += 1) {
+        const frac = (i - startPt) / span;
+        lrFitData[i] = Number(
+          (lrSegment.startVal + frac * (lrSegment.originVal - lrSegment.startVal)).toFixed(2)
+        );
       }
     }
 
-    return {
-      width,
-      height,
-      padL,
-      padR,
-      padT,
-      padB,
-      toX,
-      toY,
-      p95Poly: buildBand('p95Low', 'p95High'),
-      p80Poly: buildBand('p80Low', 'p80High'),
-      p50Poly: buildBand('p50Low', 'p50High'),
-      p95UpperPath: buildEdgePath('p95High'),
-      p95LowerPath: buildEdgePath('p95Low'),
-      buildModelPath,
-      actualPath,
-      yTicks,
-      endMarkers,
-    };
-  }, [fanSteps, visibleModels]);
+    const modelSeries: SeriesOption[] = (['Persistence', 'MA20', 'LR60', 'MA50', 'Drift60'] as ModelId[])
+      .filter((m) => visibleModels[m])
+      .map((m) => ({
+        name: PLAIN_MODEL_NAMES[m],
+        type: 'line',
+        data: points.map((p) => Number(p.forecasts[m].toFixed(2))),
+        smooth: m === 'MA20' || m === 'MA50' ? 0.2 : false,
+        showSymbol: false,
+        lineStyle: {
+          color: MODEL_COLORS[m],
+          width: m === errorFocusModel ? 2.2 : 1.5,
+          type: m === 'Drift60' ? 'dashed' : 'solid',
+        },
+      }));
 
-  const activeFanStep =
-    hoveredFanH !== null && fanSteps[hoveredFanH]
-      ? fanSteps[hoveredFanH]
-      : fanSteps[Math.min(horizon, fanSteps.length - 1)] ?? null;
+    return {
+      animationDuration: 350,
+      backgroundColor: 'transparent',
+      axisPointer: { link: [{ xAxisIndex: 'all' }] },
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        axisPointer: {
+          type: 'cross',
+          lineStyle: { color: 'rgba(255,255,255,0.28)', type: 'dashed' },
+        },
+        backgroundColor: 'rgba(9, 13, 20, 0.94)',
+        borderColor: 'rgba(255, 255, 255, 0.18)',
+        textStyle: { color: '#f3f5f7', fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 },
+      },
+      dataZoom:
+        points.length > 90
+          ? [
+              { type: 'inside', xAxisIndex: [0, 1], start: Math.max(0, 100 - Math.round((90 / points.length) * 100)), end: 100 },
+              {
+                type: 'slider',
+                xAxisIndex: [0, 1],
+                bottom: 4,
+                height: 18,
+                borderColor: 'rgba(255,255,255,0.12)',
+                fillerColor: 'rgba(16,185,129,0.18)',
+                textStyle: { color: '#8b96a6', fontSize: 9 },
+              },
+            ]
+          : undefined,
+      grid: [
+        { left: 60, right: 18, top: 20, height: points.length > 90 ? '54%' : '58%' },
+        { left: 60, right: 18, top: points.length > 90 ? '69%' : '73%', height: '18%' },
+      ],
+      xAxis: [
+        {
+          type: 'category',
+          data: dates,
+          boundaryGap: true,
+          axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
+          axisLabel: { show: false },
+          axisTick: { show: false },
+        },
+        {
+          type: 'category',
+          gridIndex: 1,
+          data: dates,
+          boundaryGap: true,
+          axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
+          axisLabel: {
+            color: '#8b96a6',
+            fontSize: 9.5,
+            fontFamily: 'IBM Plex Mono',
+            formatter: (v: string) => v.slice(2),
+          },
+          axisTick: { show: false },
+        },
+      ],
+      yAxis: [
+        {
+          scale: true,
+          splitNumber: 4,
+          axisLine: { show: false },
+          splitLine: { lineStyle: { color: 'rgba(255,255,255,0.07)' } },
+          axisLabel: {
+            color: '#8b96a6',
+            fontSize: 10,
+            fontFamily: 'IBM Plex Mono',
+            formatter: (v: number) => Math.round(v).toLocaleString(),
+          },
+        },
+        {
+          gridIndex: 1,
+          max: 0,
+          splitNumber: 2,
+          axisLine: { show: false },
+          splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
+          axisLabel: {
+            color: '#8b96a6',
+            fontSize: 9,
+            fontFamily: 'IBM Plex Mono',
+            formatter: (v: number) => `${v}%`,
+          },
+        },
+      ],
+      series: [
+        {
+          name: 'Origin OHLC',
+          type: 'candlestick',
+          data: candles,
+          itemStyle: {
+            color: 'rgba(16, 185, 129, 0.55)',
+            color0: 'rgba(239, 68, 68, 0.55)',
+            borderColor: '#10b981',
+            borderColor0: '#ef4444',
+          },
+        },
+        {
+          name: 'Actual Target Price',
+          type: 'line',
+          data: actuals,
+          showSymbol: false,
+          lineStyle: { color: '#f3f5f7', width: 2.2 },
+          markLine: inspected
+            ? {
+                symbol: ['none', 'none'],
+                silent: true,
+                lineStyle: { color: '#e5b84b', type: 'dashed', width: 1.2 },
+                label: { show: false },
+                data: [{ xAxis: activePointIndex }],
+              }
+            : undefined,
+        },
+        ...modelSeries,
+        {
+          name: 'Fitted 60-Day OLS Slope',
+          type: 'line',
+          data: lrFitData,
+          showSymbol: false,
+          lineStyle: { color: '#fb7185', width: 2.4, type: 'dashed' },
+        },
+        {
+          name: '20-Day Peak Drawdown (%)',
+          type: 'line',
+          xAxisIndex: 1,
+          yAxisIndex: 1,
+          data: drawdowns,
+          showSymbol: false,
+          lineStyle: { color: '#ef4444', width: 1.5 },
+          areaStyle: {
+            color: {
+              type: 'linear',
+              x: 0,
+              y: 0,
+              x2: 0,
+              y2: 1,
+              colorStops: [
+                { offset: 0, color: 'rgba(239, 68, 68, 0.35)' },
+                { offset: 1, color: 'rgba(239, 68, 68, 0.05)' },
+              ],
+            },
+          },
+          markLine: {
+            symbol: ['none', 'none'],
+            silent: true,
+            lineStyle: { color: '#ef4444', type: 'dashed', width: 1 },
+            label: {
+              show: true,
+              formatter: '-10% Stress',
+              color: '#f87171',
+              fontSize: 8.5,
+              position: 'insideEndBottom',
+            },
+            data: [{ yAxis: -10 }],
+          },
+        },
+      ],
+    };
+  }, [points, activeRows, visibleModels, errorFocusModel, lrSegment, activePointIndex, inspected]);
+
+  // 20-Day Uncertainty Fan Chart option using smooth stacked bands + model curves.
+  const fanChartOption: EChartsOption = useMemo(() => {
+    if (fanSteps.length === 0) return {};
+    const labels = fanSteps.map((s) => (s.h === 0 ? 'Origin' : `+${s.h}d`));
+    const isPersist = fanAnchorModel === 'Persistence';
+    const bandRgb = isPersist ? '16, 185, 129' : '239, 68, 68';
+
+    const p95Base = fanSteps.map((s) => Number(s.bands.p95Low.toFixed(2)));
+    const p95Span = fanSteps.map((s) => Number(Math.max(0, s.bands.p95High - s.bands.p95Low).toFixed(2)));
+    const p80Base = fanSteps.map((s) => Number(s.bands.p80Low.toFixed(2)));
+    const p80Span = fanSteps.map((s) => Number(Math.max(0, s.bands.p80High - s.bands.p80Low).toFixed(2)));
+    const p50Base = fanSteps.map((s) => Number(s.bands.p50Low.toFixed(2)));
+    const p50Span = fanSteps.map((s) => Number(Math.max(0, s.bands.p50High - s.bands.p50Low).toFixed(2)));
+
+    const modelLines: SeriesOption[] = (['Persistence', 'MA20', 'LR60', 'MA50', 'Drift60'] as ModelId[])
+      .filter((m) => visibleModels[m])
+      .map((m) => ({
+        name: PLAIN_MODEL_NAMES[m],
+        type: 'line',
+        data: fanSteps.map((s) => Number(s.forecasts[m].toFixed(2))),
+        smooth: false,
+        showSymbol: false,
+        lineStyle: {
+          color: MODEL_COLORS[m],
+          width: m === fanAnchorModel ? 2.5 : 1.5,
+          type: m === 'Drift60' ? 'dashed' : 'solid',
+        },
+        z: 5,
+      }));
+
+    return {
+      animationDuration: 450,
+      backgroundColor: 'transparent',
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        axisPointer: { type: 'line', lineStyle: { color: 'rgba(255,255,255,0.35)', type: 'dashed' } },
+        backgroundColor: 'rgba(9, 13, 20, 0.94)',
+        borderColor: 'rgba(255, 255, 255, 0.18)',
+        textStyle: { color: '#f3f5f7', fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [];
+          if (list.length === 0) return '';
+          const h = (list[0] as { dataIndex?: number }).dataIndex ?? 0;
+          const step = fanSteps[h];
+          if (!step) return '';
+          const anchorPred = step.forecasts[fanAnchorModel];
+          const actualLine =
+            step.actual !== null
+              ? `<div>Real Price: <b>IDR ${step.actual.toLocaleString('en-US', { minimumFractionDigits: 2 })}</b></div>`
+              : '<div>Real Price: <i>Beyond Oct 2026</i></div>';
+          const errLine =
+            step.actual !== null
+              ? `<div>Error Margin: <b style="color:#e5b84b">IDR ${Math.abs(step.actual - anchorPred).toFixed(2)}</b> (${((Math.abs(step.actual - anchorPred) / step.actual) * 100).toFixed(2)}%)</div>`
+              : '';
+          return [
+            `<div style="font-weight:700;margin-bottom:4px;color:#34d399">Horizon +${step.h}d (${step.targetDate ?? 'Out of span'})</div>`,
+            actualLine,
+            `<div>${PLAIN_MODEL_NAMES[fanAnchorModel]}: <b>IDR ${anchorPred.toFixed(2)}</b></div>`,
+            errLine,
+            `<div style="margin-top:4px;color:#9aa5b5">50% Core: ${Math.round(step.bands.p50Low)} - ${Math.round(step.bands.p50High)}</div>`,
+            `<div style="color:#9aa5b5">95% Cone: ${Math.round(step.bands.p95Low)} - ${Math.round(step.bands.p95High)}</div>`,
+          ].join('');
+        },
+      },
+      legend: {
+        top: 0,
+        right: 8,
+        textStyle: { color: '#b4becb', fontSize: 10 },
+        itemWidth: 12,
+        itemHeight: 8,
+        data: [
+          'Real Price',
+          ...(['Persistence', 'MA20', 'LR60', 'MA50', 'Drift60'] as ModelId[])
+            .filter((m) => visibleModels[m])
+            .map((m) => PLAIN_MODEL_NAMES[m]),
+        ],
+      },
+      grid: { left: 56, right: 20, top: 34, bottom: 28 },
+      xAxis: {
+        type: 'category',
+        data: labels,
+        boundaryGap: false,
+        axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
+        axisLabel: { color: '#8b96a6', fontSize: 9.5, fontFamily: 'IBM Plex Mono', interval: 4 },
+      },
+      yAxis: {
+        scale: true,
+        splitNumber: 4,
+        axisLine: { show: false },
+        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.07)' } },
+        axisLabel: {
+          color: '#8b96a6',
+          fontSize: 9.5,
+          fontFamily: 'IBM Plex Mono',
+          formatter: (v: number) => Math.round(v).toLocaleString(),
+        },
+      },
+      series: [
+        {
+          name: 'p95-base',
+          type: 'line',
+          data: p95Base,
+          stack: 'fan95',
+          smooth: 0.28,
+          symbol: 'none',
+          lineStyle: { opacity: 0 },
+          silent: true,
+        },
+        {
+          name: '95% Cone',
+          type: 'line',
+          data: p95Span,
+          stack: 'fan95',
+          smooth: 0.28,
+          symbol: 'none',
+          lineStyle: { color: `rgba(${bandRgb}, 0.35)`, width: 1, type: 'dashed' },
+          areaStyle: { color: `rgba(${bandRgb}, 0.10)` },
+          silent: true,
+        },
+        {
+          name: 'p80-base',
+          type: 'line',
+          data: p80Base,
+          stack: 'fan80',
+          smooth: 0.28,
+          symbol: 'none',
+          lineStyle: { opacity: 0 },
+          silent: true,
+        },
+        {
+          name: '80% Cone',
+          type: 'line',
+          data: p80Span,
+          stack: 'fan80',
+          smooth: 0.28,
+          symbol: 'none',
+          lineStyle: { opacity: 0 },
+          areaStyle: { color: `rgba(${bandRgb}, 0.15)` },
+          silent: true,
+        },
+        {
+          name: 'p50-base',
+          type: 'line',
+          data: p50Base,
+          stack: 'fan50',
+          smooth: 0.28,
+          symbol: 'none',
+          lineStyle: { opacity: 0 },
+          silent: true,
+        },
+        {
+          name: '50% Core',
+          type: 'line',
+          data: p50Span,
+          stack: 'fan50',
+          smooth: 0.28,
+          symbol: 'none',
+          lineStyle: { opacity: 0 },
+          areaStyle: { color: `rgba(${bandRgb}, 0.24)` },
+          silent: true,
+        },
+        ...modelLines,
+        {
+          name: 'Real Price',
+          type: 'line',
+          data: fanSteps.map((s) => (s.actual !== null ? Number(s.actual.toFixed(2)) : null)),
+          showSymbol: false,
+          lineStyle: { color: '#f3f5f7', width: 2.6 },
+          z: 6,
+        },
+      ],
+    };
+  }, [fanSteps, fanAnchorModel, visibleModels]);
 
   return (
     <section id="model-lab" ref={sectionRef} className="relative z-10 border-b border-white/10 py-14 sm:py-20">
@@ -374,7 +582,7 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
               Interactive Forecast &amp; Error Lab
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#c6d0dd] sm:text-base">
-              Test every model on real 2022–2026 daily prices for BBCA, BBRI, and BMRI. Scrub through trading days to see the fitted 60-day linear trend line, moving-average lag, margin of error, and 20-day uncertainty fan.
+              Test every model on real 2022–2026 daily prices for BBCA, BBRI, and BMRI. Hover or scrub across trading days to inspect candlesticks, the fitted 60-day linear trend line, drawdown stress, and the 20-day uncertainty fan.
             </p>
           </div>
 
@@ -624,7 +832,7 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
               </motion.div>
             )}
 
-            {activeEval && chartGeom && (
+            {activeEval && points.length > 0 && (
               <motion.div
                 key={`eval-${activeEval.sourceLabel}-${windowId}-${horizon}`}
                 initial={{ opacity: 0 }}
@@ -632,7 +840,6 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
                 transition={{ duration: 0.25 }}
                 className="mt-6 space-y-6"
               >
-                {/* Clean single-line metadata + scrub controls (no badge clutter) */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-xs text-[#c6d0dd] sm:text-sm">
                     <span className="font-semibold text-[#34d399]">
@@ -686,7 +893,6 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
                   </div>
                 </div>
 
-                {/* Model visibility + Margin-of-Error focus selector */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-medium text-[#9aa5b5]">Show Curves:</span>
@@ -732,12 +938,12 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
                   </div>
                 </div>
 
-                {/* Main Candlestick + Linear Regression Fit Overlay + Error Gap + Drawdown Subchart */}
+                {/* Main Synchronized 2-Panel ECharts Financial Canvas + Inspector */}
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                   <div className="rounded-xl border border-white/12 bg-[#05070a]/75 p-3 sm:p-4 lg:col-span-8">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9aa5b5]">
                       <span>
-                        Price Trajectory, Fitted 60-Day Linear Regression &amp; Margin of Error ({horizon}{' '}
+                        Candlesticks, Fitted 60-Day Linear Regression &amp; 20-Day Drawdown ({horizon}{' '}
                         {horizon === 1 ? 'day' : 'days'} ahead)
                       </span>
                       <span className="font-mono-num text-[#e5b84b]">
@@ -745,245 +951,14 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
                       </span>
                     </div>
 
-                    <svg
-                      viewBox={`0 0 ${chartGeom.width} ${chartGeom.totalHeight}`}
-                      className="h-auto w-full select-none"
-                      role="img"
-                      aria-label="Stock price candlesticks, fitted 60-day linear regression line, error margin bracket, and 20-day drawdown panel"
-                    >
-                      <defs>
-                        <linearGradient id="svActualArea" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#94a3b8" stopOpacity="0.14" />
-                          <stop offset="100%" stopColor="#94a3b8" stopOpacity="0.0" />
-                        </linearGradient>
-                        <linearGradient id="svDdFill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#ef4444" stopOpacity="0.4" />
-                          <stop offset="100%" stopColor="#ef4444" stopOpacity="0.06" />
-                        </linearGradient>
-                      </defs>
-
-                      {chartGeom.yTicks.map((tick) => (
-                        <g key={tick.y}>
-                          <line
-                            x1={chartGeom.padL}
-                            x2={chartGeom.width - chartGeom.padR}
-                            y1={tick.y}
-                            y2={tick.y}
-                            stroke="rgba(255,255,255,0.08)"
-                          />
-                          <text
-                            x={chartGeom.padL - 8}
-                            y={tick.y + 4}
-                            textAnchor="end"
-                            fill="#8b96a6"
-                            fontSize="10"
-                            fontFamily="IBM Plex Mono"
-                          >
-                            {tick.label}
-                          </text>
-                        </g>
-                      ))}
-
-                      <path d={chartGeom.actualFillPath} fill="url(#svActualArea)" />
-
-                      {points.map((p, idx) =>
-                        p.isStress && idx % chartGeom.candleStride === 0 ? (
-                          <rect
-                            key={`stress-${p.index}`}
-                            x={chartGeom.toX(idx) - chartGeom.candleWidth * 0.7}
-                            y={chartGeom.padT}
-                            width={chartGeom.candleWidth * 1.4}
-                            height={chartGeom.priceHeight - chartGeom.padT - 14}
-                            fill="rgba(239, 68, 68, 0.08)"
-                          />
-                        ) : null
-                      )}
-
-                      {points.map((p, idx) => {
-                        if (idx % chartGeom.candleStride !== 0) return null;
-                        const x = chartGeom.toX(idx);
-                        const up = p.originPrice >= p.open;
-                        const color = up ? 'rgba(16, 185, 129, 0.55)' : 'rgba(239, 68, 68, 0.55)';
-                        const bodyTop = chartGeom.toY(Math.max(p.open, p.originPrice));
-                        const bodyBot = chartGeom.toY(Math.min(p.open, p.originPrice));
-                        const bodyH = Math.max(1.5, bodyBot - bodyTop);
-                        return (
-                          <g key={`candle-${p.index}`}>
-                            <line
-                              x1={x}
-                              x2={x}
-                              y1={chartGeom.toY(p.high)}
-                              y2={chartGeom.toY(p.low)}
-                              stroke={color}
-                              strokeWidth={1}
-                            />
-                            <rect
-                              x={x - chartGeom.candleWidth / 2}
-                              y={bodyTop}
-                              width={chartGeom.candleWidth}
-                              height={bodyH}
-                              fill={color}
-                              rx={0.8}
-                            />
-                          </g>
-                        );
-                      })}
-
-                      {(Object.keys(visibleModels) as ModelId[]).map((m) =>
-                        visibleModels[m] ? (
-                          <path
-                            key={m}
-                            d={chartGeom.buildPath((p) => p.forecasts[m])}
-                            fill="none"
-                            stroke={MODEL_COLORS[m]}
-                            strokeWidth={m === 'Persistence' ? 2.1 : 1.7}
-                            strokeDasharray={m === 'Drift60' ? '4 4' : undefined}
-                            opacity={0.92}
-                          />
-                        ) : null
-                      )}
-
-                      <path
-                        d={chartGeom.buildPath((p) => p.actualPrice)}
-                        fill="none"
-                        stroke={MODEL_COLORS.Actual}
-                        strokeWidth={2.2}
-                      />
-
-                      {/* Live Fitted 60-Day Linear Regression OLS Line at Inspected Origin */}
-                      {inspected && lrSegment && visibleModels.LR60 && activePointIndex >= 8 && (
-                        <g>
-                          <line
-                            x1={chartGeom.toX(Math.max(0, activePointIndex - Math.min(59, activePointIndex)))}
-                            y1={chartGeom.toY(lrSegment.startVal)}
-                            x2={chartGeom.toX(activePointIndex)}
-                            y2={chartGeom.toY(lrSegment.originVal)}
-                            stroke="#fb7185"
-                            strokeWidth="2.4"
-                            strokeDasharray="6 3"
-                          />
-                          <circle
-                            cx={chartGeom.toX(activePointIndex)}
-                            cy={chartGeom.toY(lrSegment.targetVal)}
-                            r="4"
-                            fill="#fb7185"
-                            stroke="#05070a"
-                            strokeWidth="1.2"
-                          />
-                        </g>
-                      )}
-
-                      {/* Drawdown Subchart */}
-                      <line
-                        x1={chartGeom.padL}
-                        x2={chartGeom.width - chartGeom.padR}
-                        y1={chartGeom.ddTop}
-                        y2={chartGeom.ddTop}
-                        stroke="rgba(255,255,255,0.22)"
-                      />
-                      <text
-                        x={chartGeom.padL - 8}
-                        y={chartGeom.ddTop + 4}
-                        textAnchor="end"
-                        fill="#8b96a6"
-                        fontSize="9"
-                        fontFamily="IBM Plex Mono"
-                      >
-                        0%
-                      </text>
-                      <line
-                        x1={chartGeom.padL}
-                        x2={chartGeom.width - chartGeom.padR}
-                        y1={chartGeom.stressThresholdY}
-                        y2={chartGeom.stressThresholdY}
-                        stroke="#ef4444"
-                        strokeWidth={1}
-                        strokeDasharray="3 3"
-                      />
-                      <text
-                        x={chartGeom.padL - 8}
-                        y={chartGeom.stressThresholdY + 3}
-                        textAnchor="end"
-                        fill="#f87171"
-                        fontSize="9"
-                        fontFamily="IBM Plex Mono"
-                      >
-                        -10%
-                      </text>
-                      <path d={chartGeom.ddAreaPath} fill="url(#svDdFill)" />
-
-                      {/* Inspected Crosshair & Margin-of-Error Bracket */}
-                      {inspected && (
-                        <g>
-                          <line
-                            x1={chartGeom.toX(activePointIndex)}
-                            x2={chartGeom.toX(activePointIndex)}
-                            y1={chartGeom.padT}
-                            y2={chartGeom.ddTop + chartGeom.ddHeight}
-                            stroke="rgba(255,255,255,0.38)"
-                            strokeWidth={1.1}
-                            strokeDasharray="3 3"
-                          />
-
-                          {/* Margin of error vertical bracket from Actual to Focused Model Prediction */}
-                          <line
-                            x1={chartGeom.toX(activePointIndex)}
-                            x2={chartGeom.toX(activePointIndex)}
-                            y1={chartGeom.toY(inspected.actualPrice)}
-                            y2={chartGeom.toY(inspected.forecasts[errorFocusModel])}
-                            stroke="#e5b84b"
-                            strokeWidth={3.2}
-                          />
-                          <circle
-                            cx={chartGeom.toX(activePointIndex)}
-                            cy={chartGeom.toY(inspected.actualPrice)}
-                            r={4.8}
-                            fill="#f3f5f7"
-                            stroke="#05070a"
-                            strokeWidth={1.5}
-                          />
-                          <circle
-                            cx={chartGeom.toX(activePointIndex)}
-                            cy={chartGeom.toY(inspected.forecasts[errorFocusModel])}
-                            r={4.5}
-                            fill="#e5b84b"
-                            stroke="#05070a"
-                            strokeWidth={1.5}
-                          />
-                          <circle
-                            cx={chartGeom.toX(activePointIndex)}
-                            cy={chartGeom.toDdY(Math.min(0, inspected.drawdown20))}
-                            r={3.5}
-                            fill={inspected.isStress ? '#ef4444' : '#10b981'}
-                          />
-                        </g>
-                      )}
-
-                      {points.map((_, idx) => {
-                        if (points.length > 220 && idx % 2 !== 0) return null;
-                        return (
-                          <rect
-                            key={`hit-${idx}`}
-                            x={chartGeom.toX(idx) - (chartGeom.width / Math.min(220, points.length)) * 0.5}
-                            y={chartGeom.padT}
-                            width={Math.max(4, chartGeom.width / Math.min(220, points.length))}
-                            height={chartGeom.totalHeight - chartGeom.padT}
-                            fill="transparent"
-                            className="cursor-crosshair"
-                            onMouseEnter={() => {
-                              if (!isStepping) setSelectedIdx(idx);
-                            }}
-                            onClick={() => {
-                              setIsStepping(false);
-                              setSelectedIdx(idx);
-                            }}
-                          />
-                        );
-                      })}
-                    </svg>
+                    <EChartBox
+                      option={mainChartOption}
+                      height={380}
+                      onHighlightIndex={handleMainChartHighlight}
+                      ariaLabel="Interactive candlestick, moving average, 60-day linear regression slope, and 20-day drawdown stress chart"
+                    />
                   </div>
 
-                  {/* Right Inspector Card */}
                   <div className="flex flex-col justify-between rounded-xl border border-white/12 bg-[#05070a]/75 p-4 lg:col-span-4">
                     {inspected ? (
                       <div>
@@ -1088,16 +1063,16 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
                   </div>
                 </div>
 
-                {/* High-Craft Interactive Fan Chart (h = 0..20) */}
-                {fanGeom && inspected && activeFanStep && (
+                {/* High-Craft Interactive ECharts Fan Chart (h = 0..20) */}
+                {inspected && fanSteps.length > 0 && (
                   <div className="grid grid-cols-1 gap-6 rounded-xl border border-white/12 bg-[#05070a]/75 p-4 sm:p-5 lg:grid-cols-12 lg:items-center">
-                    <div className="space-y-4 lg:col-span-5">
+                    <div className="space-y-4 lg:col-span-4">
                       <div>
                         <h3 className="text-base font-bold text-[#f3f5f7]">
                           20-Day Uncertainty Fan Chart (from {inspected.date})
                         </h3>
                         <p className="mt-1.5 text-xs leading-relaxed text-[#b4becb]">
-                          Shaded cones show where 50%, 80%, and 95% of past forecast errors landed from 1 to 20 trading days ahead. Hover over the fan chart to check the exact margin of error on any day.
+                          Shaded bands show where 50%, 80%, and 95% of historical forecast errors landed from 1 to 20 trading days ahead. Hover anywhere on the fan chart for exact IDR margins.
                         </p>
                       </div>
 
@@ -1122,214 +1097,14 @@ export function InteractiveModelLab({ externalModeSignal }: InteractiveModelLabP
                           ))}
                         </div>
                       </div>
-
-                      <div className="rounded-xl border border-white/12 bg-white/[0.03] p-3.5 text-xs">
-                        <div className="flex items-center justify-between text-[#9aa5b5]">
-                          <span>Day t+{activeFanStep.h} ({activeFanStep.targetDate ?? 'Beyond span'})</span>
-                          <span className="font-mono-num text-[#34d399]">95% / 80% / 50% bands</span>
-                        </div>
-                        <div className="font-mono-num mt-2 grid grid-cols-2 gap-2">
-                          <div>
-                            <span className="text-[11px] text-[#9aa5b5]">Real Price</span>
-                            <div className="font-bold text-[#f3f5f7]">
-                              {activeFanStep.actual !== null ? `IDR ${activeFanStep.actual.toFixed(2)}` : 'N/A'}
-                            </div>
-                          </div>
-                          <div>
-                            <span className="text-[11px] text-[#9aa5b5]">{fanAnchorModel} Forecast</span>
-                            <div className="font-bold text-[#e5b84b]">
-                              IDR {activeFanStep.forecasts[fanAnchorModel].toFixed(2)}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="font-mono-num mt-2 border-t border-white/10 pt-2 text-[11px] text-[#c8d0dc]">
-                          80% Band: IDR {activeFanStep.bands.p80Low.toFixed(0)} to{' '}
-                          {activeFanStep.bands.p80High.toFixed(0)}
-                        </div>
-                      </div>
                     </div>
 
-                    <div className="lg:col-span-7">
-                      <svg
-                        viewBox={`0 0 ${fanGeom.width} ${fanGeom.height}`}
-                        className="h-auto w-full select-none"
-                        role="img"
-                        aria-label={`20-day forecast fan chart from ${inspected.date} centered on ${fanAnchorModel}`}
-                      >
-                        <defs>
-                          <linearGradient id="svFan95" x1="0" y1="0" x2="1" y2="0">
-                            <stop
-                              offset="0%"
-                              stopColor={fanAnchorModel === 'Persistence' ? '#10b981' : '#ef4444'}
-                              stopOpacity="0.16"
-                            />
-                            <stop
-                              offset="100%"
-                              stopColor={fanAnchorModel === 'Persistence' ? '#10b981' : '#ef4444'}
-                              stopOpacity="0.06"
-                            />
-                          </linearGradient>
-                          <linearGradient id="svFan80" x1="0" y1="0" x2="1" y2="0">
-                            <stop
-                              offset="0%"
-                              stopColor={fanAnchorModel === 'Persistence' ? '#10b981' : '#ef4444'}
-                              stopOpacity="0.28"
-                            />
-                            <stop
-                              offset="100%"
-                              stopColor={fanAnchorModel === 'Persistence' ? '#10b981' : '#ef4444'}
-                              stopOpacity="0.14"
-                            />
-                          </linearGradient>
-                          <linearGradient id="svFan50" x1="0" y1="0" x2="1" y2="0">
-                            <stop
-                              offset="0%"
-                              stopColor={fanAnchorModel === 'Persistence' ? '#10b981' : '#ef4444'}
-                              stopOpacity="0.42"
-                            />
-                            <stop
-                              offset="100%"
-                              stopColor={fanAnchorModel === 'Persistence' ? '#10b981' : '#ef4444'}
-                              stopOpacity="0.24"
-                            />
-                          </linearGradient>
-                        </defs>
-
-                        {fanGeom.yTicks.map((tick) => (
-                          <g key={`fan-y-${tick.y}`}>
-                            <line
-                              x1={fanGeom.padL}
-                              x2={fanGeom.width - fanGeom.padR}
-                              y1={tick.y}
-                              y2={tick.y}
-                              stroke="rgba(255,255,255,0.08)"
-                            />
-                            <text
-                              x={fanGeom.padL - 8}
-                              y={tick.y + 3.5}
-                              textAnchor="end"
-                              fill="#8b96a6"
-                              fontSize="9.5"
-                              fontFamily="IBM Plex Mono"
-                            >
-                              {tick.label}
-                            </text>
-                          </g>
-                        ))}
-
-                        {[0, 5, 10, 15, 20].map((hTick) => (
-                          <g key={`fan-x-${hTick}`}>
-                            <line
-                              x1={fanGeom.toX(hTick)}
-                              x2={fanGeom.toX(hTick)}
-                              y1={fanGeom.padT}
-                              y2={fanGeom.height - fanGeom.padB}
-                              stroke="rgba(255,255,255,0.06)"
-                            />
-                            <text
-                              x={fanGeom.toX(hTick)}
-                              y={fanGeom.height - 10}
-                              textAnchor="middle"
-                              fill="#8b96a6"
-                              fontSize="9.5"
-                              fontFamily="IBM Plex Mono"
-                            >
-                              +{hTick}d
-                            </text>
-                          </g>
-                        ))}
-
-                        <polygon points={fanGeom.p95Poly} fill="url(#svFan95)" />
-                        <polygon points={fanGeom.p80Poly} fill="url(#svFan80)" />
-                        <polygon points={fanGeom.p50Poly} fill="url(#svFan50)" />
-                        <path
-                          d={fanGeom.p95UpperPath}
-                          fill="none"
-                          stroke={fanAnchorModel === 'Persistence' ? 'rgba(52,211,153,0.35)' : 'rgba(248,113,113,0.35)'}
-                          strokeWidth="1"
-                          strokeDasharray="3 3"
-                        />
-                        <path
-                          d={fanGeom.p95LowerPath}
-                          fill="none"
-                          stroke={fanAnchorModel === 'Persistence' ? 'rgba(52,211,153,0.35)' : 'rgba(248,113,113,0.35)'}
-                          strokeWidth="1"
-                          strokeDasharray="3 3"
-                        />
-
-                        {(Object.keys(visibleModels) as ModelId[]).map((m) =>
-                          visibleModels[m] ? (
-                            <path
-                              key={`fan-line-${m}`}
-                              d={fanGeom.buildModelPath(m)}
-                              fill="none"
-                              stroke={MODEL_COLORS[m]}
-                              strokeWidth={m === fanAnchorModel ? 2.4 : 1.5}
-                              strokeDasharray={m === 'Drift60' ? '4 4' : undefined}
-                            />
-                          ) : null
-                        )}
-
-                        {fanGeom.actualPath && (
-                          <path
-                            d={fanGeom.actualPath}
-                            fill="none"
-                            stroke="#f3f5f7"
-                            strokeWidth={2.5}
-                          />
-                        )}
-
-                        {/* Smart non-overlapping right-edge labels */}
-                        {fanGeom.endMarkers.map((mk) => (
-                          <text
-                            key={`mk-${mk.id}`}
-                            x={fanGeom.toX(20) + 7}
-                            y={mk.y + 3}
-                            fill={mk.color}
-                            fontSize="9.5"
-                            fontFamily="IBM Plex Mono"
-                            fontWeight="600"
-                          >
-                            {mk.label}
-                          </text>
-                        ))}
-
-                        {/* Hover crosshair across t+0..t+20 */}
-                        {activeFanStep && (
-                          <g>
-                            <line
-                              x1={fanGeom.toX(activeFanStep.h)}
-                              x2={fanGeom.toX(activeFanStep.h)}
-                              y1={fanGeom.padT}
-                              y2={fanGeom.height - fanGeom.padB}
-                              stroke="rgba(255,255,255,0.4)"
-                              strokeDasharray="3 3"
-                            />
-                            {activeFanStep.actual !== null && (
-                              <circle
-                                cx={fanGeom.toX(activeFanStep.h)}
-                                cy={fanGeom.toY(activeFanStep.actual)}
-                                r="4"
-                                fill="#f3f5f7"
-                              />
-                            )}
-                          </g>
-                        )}
-
-                        {fanSteps.map((s) => (
-                          <rect
-                            key={`fan-hit-${s.h}`}
-                            x={fanGeom.toX(s.h) - 10}
-                            y={fanGeom.padT}
-                            width={20}
-                            height={fanGeom.height - fanGeom.padT - fanGeom.padB}
-                            fill="transparent"
-                            className="cursor-crosshair"
-                            onMouseEnter={() => setHoveredFanH(s.h)}
-                            onMouseLeave={() => setHoveredFanH(null)}
-                          />
-                        ))}
-                      </svg>
+                    <div className="lg:col-span-8">
+                      <EChartBox
+                        option={fanChartOption}
+                        height={285}
+                        ariaLabel={`20-day forecast uncertainty fan chart from ${inspected.date} centered on ${fanAnchorModel}`}
+                      />
                     </div>
                   </div>
                 )}
